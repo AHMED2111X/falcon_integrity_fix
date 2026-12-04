@@ -303,7 +303,7 @@ if [ -f "$MODPATH/falcon_keybox.sh" ]; then
     chmod 755 "$TS_DIR" 2>/dev/null
     chown root:root "$TS_DIR" 2>/dev/null
     # sync --install يفرض المرفق الآن على المسار النشط والمنفذ الأساسي.
-    sh "$MODPATH/falcon_keybox.sh" sync --install >/dev/null 2>&1
+    sh "$MODPATH/falcon_keybox.sh" sync --install >/dev/null 2>&1 || true
 fi
 
 # --- (v3.43) فرض جذري: الكيبوكس المرفق على كل مسارات المحركات ---
@@ -646,7 +646,7 @@ fi
 # الذي جرى تجهيزه/دمجه في هذا التثبيت. المسح الكامل تم في القسم الأول أعلاه.
 # (الاحتياطي في /data/adb/falcon/.slots/backups — آخر 3 نسخ لكل منفذ.)
 if [ -f "$MODPATH/falcon_keybox.sh" ]; then
-    sh "$MODPATH/falcon_keybox.sh" sync --install >/dev/null 2>&1
+    sh "$MODPATH/falcon_keybox.sh" sync --install >/dev/null 2>&1 || true
 fi
 # احتياطي أخير: لا ننسخ المرفق يدوياً إلا إذا فشل الفرض وغياب ملف نشط صالح.
 if ! [ -s /data/adb/tricky_store/keybox.xml ] || \
@@ -845,10 +845,10 @@ FM_APK="$MODPATH/falcon_tricky/manager.apk"
 FM_PKG="com.falcon.tricky"
 if [ -f "$FM_APK" ]; then
     if pm path "$FM_PKG" >/dev/null 2>&1; then
-        pm install -r --user 0 "$FM_APK" >/dev/null 2>&1
+        pm install -r --user 0 "$FM_APK" >/dev/null 2>&1 || true
         ui_print "- 🔄 تحديث تطبيق FALCON TRICKY." ; delay
     else
-        pm install --user 0 "$FM_APK" >/dev/null 2>&1
+        pm install --user 0 "$FM_APK" >/dev/null 2>&1 || true
         ui_print "- 📱 تثبيت تطبيق FALCON TRICKY." ; delay
     fi
 fi
