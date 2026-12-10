@@ -42,10 +42,9 @@ Devices on **v3.34 / 143** (or any older build) see **v3.34.1 / 144** as an upda
 root managers read [`update.json`](https://raw.githubusercontent.com/AHMED2111X/falcon_integrity_fix/main/update.json)
 from `main`.
 
-> **Keybox:** this build ships a private, device-specific keybox issued to the developer's own device,
-> verified against Google's revocation list and valid until **04-12-2026**. It is owned by
-> **ABUFARID / @FALCON_KERNEL** and protected against modification. No public keybox source or update
-> method is provided or documented.
+> **Keybox:** this build ships an RKP keybox verified against Google's revocation list and valid
+> until **20-12-2026**. It is labeled **ABUFARID / @FALCON_KERNEL** and protected against
+> modification. No keybox download source or update method is provided or documented.
 
 ## Source
 

@@ -483,6 +483,12 @@ chcon u:object_r:system_file:s0 "$TS_KEYBOX" 2>/dev/null
 chmod 600 "$USER_KEYBOX" 2>/dev/null
 chown root:root "$USER_KEYBOX" 2>/dev/null
 
+# --- (v3.47) مواءمة معرّف الشركة في شهادة التعتيد مع الكيبوكس النشط ---
+# قبل تشغيل المحرك: يقرأ map[3] من الكيبوكس ويضبط خاصية التعتيد فقط.
+if [ -f "$MODDIR/falcon_rkp_mfr.sh" ]; then
+    sh "$MODDIR/falcon_rkp_mfr.sh" boot >/dev/null 2>&1
+fi
+
 # --- ب. (v3.23) تشغيل المحرك بعد تجهيز الكيبوكس (مع تسجيل المخرجات للتشخيص) ---
 if [ -f "$TS_DIR/service.sh" ] && [ -f "$TS_DIR/daemon" ] && [ -f "$TS_DIR/classes.dex" ]; then
     chown root:root "$TS_DIR/daemon" 2>/dev/null
@@ -934,9 +940,27 @@ falcon_parse_count() {
 
         MODULE_PROP="$MODDIR/module.prop"
 
-        if [ -f "$MODULE_PROP" ]; then
-            sed -i "s@^description=.*@description=$NEW_DESC@" \
-                "$MODULE_PROP" 2>/dev/null
+        # (v3.47) كتابة وصف الوحدة كتابةً ذرية وآمنة:
+        #  - لا نكتب إن كان الوصف مطابقاً (يمنع إعادة الكتابة كل 4 ثوانٍ).
+        #  - sed إلى ملف مؤقت فريد ثم mv ذرّي، بدل sed -i، لأن تعدد نسخ
+        #    service.sh كان يُنتج module.prop مليئاً ببايتات NUL فتظهر البطاقة فارغة.
+        if [ -f "$MODULE_PROP" ] && [ -n "$NEW_DESC" ]; then
+            _desc_new="description=$NEW_DESC"
+            _desc_cur=$(grep '^description=' "$MODULE_PROP" 2>/dev/null | head -n 1)
+            if [ "$_desc_cur" != "$_desc_new" ]; then
+                _tmp="$MODULE_PROP.tmp.$$"
+                # تهريب أحرف sed الخاصة في النص البديل (\ و & وفاصل الأمر @)
+                _desc_repl=$(printf '%s' "$NEW_DESC" | sed 's/[\\&@]/\\&/g' 2>/dev/null)
+                sed "s@^description=.*@description=$_desc_repl@" \
+                    "$MODULE_PROP" > "$_tmp" 2>/dev/null
+                if [ -s "$_tmp" ] && [ "$(head -c 3 "$_tmp" 2>/dev/null)" = "id=" ] && \
+                   grep -q '^description=' "$_tmp" 2>/dev/null; then
+                    chmod 644 "$_tmp" 2>/dev/null
+                    mv -f "$_tmp" "$MODULE_PROP" 2>/dev/null || rm -f "$_tmp" 2>/dev/null
+                else
+                    rm -f "$_tmp" 2>/dev/null
+                fi
+            fi
         fi
 
         sleep 4

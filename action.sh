@@ -236,6 +236,12 @@ if [ -f "$MODDIR/falcon_keybox.sh" ]; then
   sh "$MODDIR/falcon_keybox.sh" sync --force --quiet 2>/dev/null
 fi
 
+# --- 1.7 (v3.47) مواءمة معرّف الشركة في التعتيد مع الكيبوكس المطبّق ---
+# بعض الأجهزة تعيد كتابة الكيبوكس من هذا الزر مباشرة، فلازم نعيد المواءمة بعده.
+if [ -f "$MODDIR/falcon_rkp_mfr.sh" ]; then
+  sh "$MODDIR/falcon_rkp_mfr.sh" apply >/dev/null 2>&1
+fi
+
 # --- 2. قراءة بصمة التمويه (PIF) من custom.pif.prop ---
 # ⚠️ (v3.04) كان هذا الزر يكتب «بصمة الجهاز الحقيقية» (Red Magic/OnePlus) فيُتلف
 #    تمويه Play Integrity بالكامل! الآن يقرأ البصمة المزيفة (Pixel 11 Pro) من

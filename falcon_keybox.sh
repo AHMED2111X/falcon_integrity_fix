@@ -369,7 +369,15 @@ copy_atomic() {
     same_bytes "$src" "$tmp" 2>/dev/null || { rm -f "$tmp" 2>/dev/null; return 1; }
     chmod "$mode" "$tmp" 2>/dev/null
     command -v chown >/dev/null 2>&1 && chown 0:0 "$tmp" 2>/dev/null
-    mv -f "$tmp" "$dst" 2>/dev/null || { rm -f "$tmp" 2>/dev/null; return 1; }
+    if ! mv -f "$tmp" "$dst" 2>/dev/null; then
+        # (v3.47) قد يكون الهدف محمياً بـ chattr +i من نسخة قديمة/أداة خارجية،
+        # فيفشل الاستبدال الذري ويبقى الكيبوكس القديم. نزيل العلامة ثم نعيد المحاولة.
+        chattr -i "$dst" 2>/dev/null || true
+        if [ -x "$MODDIR/busybox" ]; then
+            "$MODDIR/busybox" chattr -i "$dst" 2>/dev/null || true
+        fi
+        mv -f "$tmp" "$dst" 2>/dev/null || { rm -f "$tmp" 2>/dev/null; return 1; }
+    fi
     chmod "$mode" "$dst" 2>/dev/null
     command -v chown >/dev/null 2>&1 && chown 0:0 "$dst" 2>/dev/null
     return 0
@@ -414,6 +422,10 @@ apply_active() {
         fi
     fi
     command -v sync >/dev/null 2>&1 && sync 2>/dev/null
+    # --- (v3.47) مواءمة معرّف الشركة في شهادة التعتيد مع الكيبوكس المطبّق ---
+    if [ -f "$MODDIR/falcon_rkp_mfr.sh" ]; then
+        sh "$MODDIR/falcon_rkp_mfr.sh" apply >/dev/null 2>&1
+    fi
     log "تم تطبيق المنفذ $label على $ACTIVE"
     say "✅ الكيبوكس النشط الآن: $label"
     return 0
@@ -610,6 +622,10 @@ sync_main() {
         fi
         log "المنفذ النشط مطابق مسبقاً: $chosen"
         say "ℹ️ الكيبوكس النشط مطابق مسبقاً للمنفذ: $chosen"
+        # (v3.47) حتى مع عدم تغيير الملف: أعد مواءمة خاصية التعتيد (قد تكون تغيّرت)
+        if [ -f "$MODDIR/falcon_rkp_mfr.sh" ]; then
+            sh "$MODDIR/falcon_rkp_mfr.sh" apply >/dev/null 2>&1
+        fi
         return 0
     fi
 

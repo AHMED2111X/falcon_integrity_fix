@@ -292,6 +292,16 @@ if [ -s "$TARGET_FILE" ]; then
     log -t "$LOG_TAG" "🔑 Keybox موجود في مسار TrickyStore: $TARGET_FILE ($(stat -c '%s' "$TARGET_FILE" 2>/dev/null || echo 0) بايت)"
 fi
 
+# --- 3.2 (v3.47) مواءمة معرّف الشركة في شهادة التعتيد مع الكيبوكس النشط ---
+# كيبوكس RKP يحمل اسم الشركة في map[3]؛ وشهادة التعتيد التي يبنيها المحرك
+# تحمل اسم الشركة من ro.product.manufacturer_for_attestation. أي اختلاف
+# بينهما يجعل جوجل ترفض الاعتماد القوي (Play Integrity ← BASIC).
+# نقرأ الكيبوكس النشط فعلياً ونضبط خاصية التعتيد فقط، بلا تغيير الكيبوكس
+# ولا اسم الشركة العام (الكاميرا/البنوك/PIF تبقى كما هي).
+if [ -f "$MODPATH/falcon_rkp_mfr.sh" ]; then
+    sh "$MODPATH/falcon_rkp_mfr.sh" boot >/dev/null 2>&1
+fi
+
 # --- 4. التحديث التلقائي لملف Keybox من الإنترنت في الخلفية ---
 (
     # الانتظار حتى يكتمل إقلاع النظام

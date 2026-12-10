@@ -28,6 +28,63 @@ ui_print "  #        تليجرام: @FALCON_KERNEL     #" ; delay
 ui_print "  ######################################" ; delay
 ui_print " " ; delay
 
+# --- (v3.47) تنظيف كيبوكس قديم عالق/محمي من مجلد النسخة السابقة قبل أي شيء ---
+# بعض الملفات القديمة كانت تُحمى بعلامة immutable (chattr +i) فلا تُحذف يدوياً
+# ويبقى كيبوكس قديم يمنع تطبيق الكيبوكس الجديد. نزيل العلامة ثم نحذف الملف.
+# ملاحظة: لا نستخدم su هنا — سكربت التثبيت يعمل بصلاحية root أصلاً.
+FALCON_STALE_KBS="
+/data/adb/modules/falcon_integrity_fix/keybox.xml
+/data/adb/modules/falcon_integrity_fix/zygisk/keybox.xml
+/data/adb/modules_update/falcon_integrity_fix/keybox.xml
+/data/adb/modules_update/falcon_integrity_fix/zygisk/keybox.xml
+"
+for FALCON_OLD_KB in $FALCON_STALE_KBS; do
+    [ -e "$FALCON_OLD_KB" ] || [ -L "$FALCON_OLD_KB" ] || continue
+    # حماية: لا تحذف ملف الكيبوكس الجديد إن كان MODPATH هو نفسه modules_update
+    if [ -n "$MODPATH" ]; then
+        case "$FALCON_OLD_KB" in
+            "$MODPATH"|"$MODPATH"/*) continue ;;
+        esac
+    fi
+
+    chattr -i "$FALCON_OLD_KB" 2>/dev/null || true
+    if [ -x "$MODPATH/busybox" ]; then
+        "$MODPATH/busybox" chattr -i "$FALCON_OLD_KB" 2>/dev/null || true
+    fi
+    for FALCON_BB in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do
+        [ -x "$FALCON_BB" ] && "$FALCON_BB" chattr -i "$FALCON_OLD_KB" 2>/dev/null || true
+    done
+    rm -f "$FALCON_OLD_KB" 2>/dev/null || true
+    if [ -e "$FALCON_OLD_KB" ] && [ -x "$MODPATH/busybox" ]; then
+        "$MODPATH/busybox" rm -f "$FALCON_OLD_KB" 2>/dev/null || true
+    fi
+    if [ -e "$FALCON_OLD_KB" ]; then
+        ui_print "- ⚠️ تعذّر حذف كيبوكس قديم عالق: $FALCON_OLD_KB" ; delay
+    else
+        ui_print "- 🧹 تم حذف كيبوكس قديم عالق: $FALCON_OLD_KB" ; delay
+    fi
+done
+unset FALCON_OLD_KB FALCON_BB FALCON_STALE_KBS
+
+# --- (v3.47) فك قفل الكيبوكس النشط بلا حذفه ---
+# إن كان الملف النشط محمياً بـ immutable فلن يستطيع التثبيت استبداله بالكيبوكس
+# الجديد (mv يفشل)، فيبقى الكيبوكس القديم فعالاً. نزيل العلامة فقط.
+for FALCON_ACTIVE_KB in \
+    /data/adb/tricky_store/keybox.xml \
+    /data/adb/teesim/keybox.xml \
+    /data/misc/keystore/omk/keybox.xml
+do
+    [ -e "$FALCON_ACTIVE_KB" ] || [ -L "$FALCON_ACTIVE_KB" ] || continue
+    chattr -i "$FALCON_ACTIVE_KB" 2>/dev/null || true
+    if [ -x "$MODPATH/busybox" ]; then
+        "$MODPATH/busybox" chattr -i "$FALCON_ACTIVE_KB" 2>/dev/null || true
+    fi
+    for FALCON_BB in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do
+        [ -x "$FALCON_BB" ] && "$FALCON_BB" chattr -i "$FALCON_ACTIVE_KB" 2>/dev/null || true
+    done
+done
+unset FALCON_ACTIVE_KB FALCON_BB
+
 ui_print "- 🔍 جاري تهيئة بيئة Zygisk..." ; delay
 
 # --- الفحص والتحقق من توافق إصدار الأندرويد ---
@@ -525,6 +582,7 @@ fi
 [ -f "$MODPATH/rom_spoof_block.sh" ] && set_perm "$MODPATH/rom_spoof_block.sh" 0 0 0755
 [ -f "$MODPATH/falcon_stealth.sh" ] && set_perm "$MODPATH/falcon_stealth.sh" 0 0 0755
 [ -f "$MODPATH/falcon_sdcard_cleanup.sh" ] && set_perm "$MODPATH/falcon_sdcard_cleanup.sh" 0 0 0755
+[ -f "$MODPATH/falcon_rkp_mfr.sh" ] && set_perm "$MODPATH/falcon_rkp_mfr.sh" 0 0 0755
 # BusyBox المرفق: يجب أن يكون تنفيذياً ليعمل كعميل HTTP احتياطي للعداد
 [ -f "$MODPATH/busybox" ] && set_perm "$MODPATH/busybox" 0 0 0755
 

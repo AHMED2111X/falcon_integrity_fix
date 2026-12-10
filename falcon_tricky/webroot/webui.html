@@ -3089,6 +3089,7 @@ function importKeybox() {
         + '  printf "custom\\n" > /data/adb/falcon/.token_source; chmod 600 /data/adb/falcon/.token_source 2>/dev/null; '
         + '  chmod 644 /data/adb/tricky_store/keybox.xml 2>/dev/null; chmod 600 /data/adb/falcon/.token_cache 2>/dev/null; '
         + '  chown root:root /data/adb/tricky_store/keybox.xml /data/adb/falcon/.token_cache /data/adb/falcon/.token_source 2>/dev/null; sync; '
+        + '  [ -f /data/adb/modules/falcon_integrity_fix/falcon_rkp_mfr.sh ] && sh /data/adb/modules/falcon_integrity_fix/falcon_rkp_mfr.sh apply >/dev/null 2>&1; '
         + '  rm -f /sdcard/Download/keybox.xml /sdcard/Download/keybox.xml.bak 2>/dev/null; '
         + '  echo "KEYBOX_SRC=$F"; echo KEYBOX_DONE; '
         + 'else echo KEYBOX_NONE; fi';

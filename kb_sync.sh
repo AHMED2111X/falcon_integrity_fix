@@ -418,6 +418,10 @@ install_kb() {
         chmod 644 "$TARGET2" 2>/dev/null
         chown root:root "$TARGET2" 2>/dev/null
     fi
+    # --- (v3.47) الكيبوكس الجديد قد يحمل شركة مختلفة: أعد مواءمة خاصية التعتيد ---
+    if [ -f "$MODDIR/falcon_rkp_mfr.sh" ]; then
+        sh "$MODDIR/falcon_rkp_mfr.sh" apply >/dev/null 2>&1
+    fi
     return 0
 }
 
