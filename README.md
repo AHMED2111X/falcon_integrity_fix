@@ -43,7 +43,7 @@ root managers read [`update.json`](https://raw.githubusercontent.com/AHMED2111X/
 from `main`.
 
 > **Keybox:** this build ships an RKP keybox verified against Google's revocation list and valid
-> until **20-12-2026**. It is labeled **ABUFARID / @FALCON_KERNEL** and protected against
+> until **21-12-2026**. It is labeled **ABUFARID / @FALCON_KERNEL** and protected against
 > modification. No keybox download source or update method is provided or documented.
 
 ## Source
