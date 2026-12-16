@@ -10,6 +10,10 @@ MODDIR="${0%/*}"
 # daemon crash-loops with EBADF.
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
 
+# Right after an install the engine files may still be deploying.
+_i=0
+while [ ! -x "$MODDIR/supervisor" ] && [ "$_i" -lt 30 ]; do sleep 2; _i=$((_i + 1)); done
+
 harden_procs() {
   for proc in TEESimulator supervisor daemon; do
     for pid in $(pidof "$proc" 2>/dev/null); do
@@ -38,6 +42,21 @@ injected() {
 
 engine_start
 
+# Append the restart reason and the recent engine logcat to the daemon log,
+# so a report from a device without adb contains the crash reason.
+crash_dump() {
+  _log=/data/adb/falcon_daemon.log
+  {
+    printf '\n[%s] RESTART: %s\n' "$(date 2>/dev/null)" "$1"
+    logcat -d -t 800 2>/dev/null | grep -iE 'TEESimulator|DEBUG|libc|android_runtime|keystore2|falcon_tricky|linker' | tail -60
+  } >> "$_log" 2>/dev/null
+  _lines=$(wc -l < "$_log" 2>/dev/null)
+  case "$_lines" in ''|*[!0-9]*) _lines=0 ;; esac
+  if [ "$_lines" -gt 800 ]; then
+    tail -n 400 "$_log" > "$_log.tmp" 2>/dev/null && mv -f "$_log.tmp" "$_log" 2>/dev/null
+  fi
+}
+
 # Watchdog: every 15 s make sure the daemon is alive and still injected
 # into keystore2. A dead daemon is restarted at once; a lost injection only
 # after four consecutive misses (a full minute) so a slow first injection
@@ -49,6 +68,7 @@ while true; do
   if ! attest_alive 2>/dev/null; then
     DEATHS=$((DEATHS + 1))
     log -t FALCON-TRICKY "attestation engine died (x$DEATHS) - restarting"
+    crash_dump "engine died (x$DEATHS)"
     engine_start
     INJ_MISS=0
     continue
@@ -61,6 +81,7 @@ while true; do
     INJ_MISS=$((INJ_MISS + 1))
     if [ "$INJ_MISS" -ge 4 ]; then
       log -t FALCON-TRICKY "keystore2 injection lost for ${INJ_MISS} checks - restarting engine"
+      crash_dump "keystore2 injection lost (x$INJ_MISS)"
       engine_start
       INJ_MISS=0
     fi
