@@ -77,7 +77,12 @@ attest_start() {
     printf '\n[%s] attest_start abi=%s zygote=%s libcls=%s\n' "$(date 2>/dev/null)" \
         "$(getprop ro.product.cpu.abilist 2>/dev/null)" "$(getprop ro.zygote 2>/dev/null)" \
         "$(od -An -tu1 -j4 -N1 "$MODDIR/libTEESimulator.so" 2>/dev/null | tr -d ' \t\r\n')" >> "$_log" 2>/dev/null
-    "$MODDIR/supervisor" "$MODDIR/daemon" "$MODDIR" >> "$_log" 2>&1 &
+    # Run from the module directory: TEESimulator's injection command is the
+    # relative "exec ./inject ..." and inherits the daemon's working directory.
+    (
+        cd "$MODDIR" 2>/dev/null || exit 1
+        exec "$MODDIR/supervisor" "$MODDIR/daemon" "$MODDIR"
+    ) >> "$_log" 2>&1 &
 }
 
 # True while the TEE daemon is alive.

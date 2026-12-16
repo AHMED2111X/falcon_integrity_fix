@@ -24,6 +24,24 @@ SAME_RATE=3600
 mkdir -p "$LOGDIR" "$PEND" 2>/dev/null
 chmod 700 "$LOGDIR" 2>/dev/null
 
+# One collector at a time: the self-check and the watchdog can fire at the
+# same second; without this lock both raced past the gates and sent duplicate
+# reports. A stale lock older than 3 minutes is reclaimed.
+LOCK="$LOGDIR/.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  _lts=$(cat "$LOCK/ts" 2>/dev/null)
+  _lnow=$(date +%s 2>/dev/null)
+  case "$_lts" in ''|*[!0-9]*) _lts=0 ;; esac
+  case "$_lnow" in ''|*[!0-9]*) _lnow=0 ;; esac
+  if [ "$_lnow" -gt 0 ] && [ $((_lnow - _lts)) -lt 180 ]; then
+    exit 0
+  fi
+  rm -rf "$LOCK" 2>/dev/null
+  mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+date +%s > "$LOCK/ts" 2>/dev/null
+trap 'rm -rf "$LOCK" 2>/dev/null' EXIT
+
 logmsg() { log -t FALCON-TRICKY "[report] $*" 2>/dev/null || true; }
 
 # ---------- private delivery topic (ntfy.sh, no Telegram) ----------

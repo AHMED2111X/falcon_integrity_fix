@@ -3,6 +3,8 @@
 # Keeps the attestation engine alive: fast watchdog, memory-pressure
 # protection and a keystore2 injection check.
 MODDIR="${0%/*}"
+[ -d "$MODDIR" ] || MODDIR="/data/adb/modules/falcon_tricky"
+cd "$MODDIR" 2>/dev/null || true
 . "$MODDIR/attest.sh"
 
 # TEESimulator-RS needs a fully booted system: starting before
@@ -121,6 +123,7 @@ report_async() {
 
 DEATHS=0
 INJ_MISS=0
+INJ_FAILS=0
 while true; do
   sleep 15
   if ! attest_alive 2>/dev/null; then
@@ -130,12 +133,21 @@ while true; do
     revive
     report_async E_ENG
     INJ_MISS=0
+    # Crash-loop guard: an engine that keeps dying must not restart keystore2
+    # every 15 s. From the second consecutive death on, back off up to 5 min.
+    if [ "$DEATHS" -ge 2 ]; then
+      _nap=$((DEATHS * 30))
+      [ "$_nap" -gt 300 ] && _nap=300
+      log -t FALCON-TRICKY "engine died x$DEATHS in a row - cooling ${_nap}s"
+      sleep "$_nap"
+    fi
     continue
   fi
   DEATHS=0
   harden_procs
   if injected; then
     INJ_MISS=0
+    INJ_FAILS=0
   else
     INJ_MISS=$((INJ_MISS + 1))
     if [ "$INJ_MISS" -ge 4 ]; then
@@ -144,6 +156,18 @@ while true; do
       revive
       report_async E_KS
       INJ_MISS=0
+      # Same guard when the engine lives but the injection never sticks.
+      if ! injected; then
+        INJ_FAILS=$((INJ_FAILS + 1))
+        if [ "$INJ_FAILS" -ge 2 ]; then
+          _nap=$((INJ_FAILS * 30))
+          [ "$_nap" -gt 300 ] && _nap=300
+          log -t FALCON-TRICKY "injection lost x$INJ_FAILS in a row - cooling ${_nap}s"
+          sleep "$_nap"
+        fi
+      else
+        INJ_FAILS=0
+      fi
     fi
   fi
 done &

@@ -11,7 +11,7 @@
 
 ## الإصدار
 
-`v1.5` — `versionCode 6`
+`v1.6` — `versionCode 7`
 
 ## الميزات
 

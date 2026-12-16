@@ -4,6 +4,8 @@
 # the PIF spoof applied, the target list in sync and the FALCON TRICKY WebUI
 # data (online counter, keybox slots) fresh.
 MODDIR="${0%/*}"
+[ -d "$MODDIR" ] || MODDIR="/data/adb/modules/falcon_integrity_fix"
+cd "$MODDIR" 2>/dev/null || true
 
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
 

@@ -5,6 +5,17 @@
 
 MODDIR=$1
 
+# TEESimulator injects through the relative path "./inject" (the JVM inherits
+# its working directory from this script), so the daemon must always run from
+# the module directory. Some root managers start service.sh from another
+# directory, which made the injection fail with exit code 127 (./inject not
+# found) and left keystore2 un-injected.
+if [ -z "$MODDIR" ] || [ ! -d "$MODDIR" ]; then
+    echo "Error: module directory '$MODDIR' not found"
+    exit 1
+fi
+cd "$MODDIR" || exit 1
+
 if [ -f "$MODDIR/tee_classes.dex" ]; then
     CLASSPATH="$MODDIR/tee_classes.dex"
 elif [ -f "$MODDIR/service.apk" ]; then

@@ -25,5 +25,20 @@ fi
 [ -f "$CONFIG_DIR/keybox.xml" ] && chmod 600 "$CONFIG_DIR/keybox.xml" 2>/dev/null
 [ -f "$CONFIG_DIR/keybox.xml.bak" ] && chmod 600 "$CONFIG_DIR/keybox.xml.bak" 2>/dev/null
 
+# MIUI / HyperOS: TEESimulator calls ActivityThread.systemMain, which reaches
+# ActivityManager.isHighEndGfx -> MiuiResources -> ThemeCompatibility. When the
+# theme compatibility file is missing that static init throws and the engine
+# process dies before it can inject (seen on MI 8 Lite / Android 10). Provide a
+# minimal valid file, only when absent, so the chain cannot fail.
+if [ ! -f /data/system/theme_config/theme_compatibility.xml ]; then
+  if [ -n "$(getprop ro.miui.ui.version.name 2>/dev/null)" ] || [ -d /data/system/theme_config ]; then
+    mkdir -p /data/system/theme_config 2>/dev/null
+    printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<theme-compatibility version="1"/>' \
+      > /data/system/theme_config/theme_compatibility.xml 2>/dev/null
+    chown system:system /data/system/theme_config/theme_compatibility.xml 2>/dev/null
+    chmod 600 /data/system/theme_config/theme_compatibility.xml 2>/dev/null
+  fi
+fi
+
 # Status files from the previous boot are stale.
 rm -f "$CONFIG_DIR/tee_status.txt" "$CONFIG_DIR/tee_status" 2>/dev/null
