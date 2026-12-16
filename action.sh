@@ -1,0 +1,48 @@
+#!/system/bin/sh
+# FALCON INTEGRITY FIX - Action button
+#
+# Pressing [Action] in the root manager:
+#   - prints the live status (TEE engine, keybox, targets, fingerprint)
+#   - re-applies / enforces the spoof configuration
+#   - restarts the Google stack so it reloads it
+#
+# A button press is explicit, so the restart happens even when nothing
+# changed on disk.
+
+MODDIR="${0%/*}"
+CONFIG_DIR=/data/adb/store_falcon
+PIFD=/data/adb/modules/falcon_tricky
+
+say() { echo "$1"; }
+
+say "================================"
+say " FALCON INTEGRITY FIX - ACTION"
+say "================================"
+
+# --- status -----------------------------------------------------------
+if pidof TEESimulator >/dev/null 2>&1 || pidof supervisor >/dev/null 2>&1; then
+  say "- TEE engine : running"
+else
+  say "- TEE engine : stopped - enable FALCON TRICKY and reboot"
+fi
+
+if [ -s "$CONFIG_DIR/keybox.xml" ]; then
+  say "- keybox     : $(wc -c < "$CONFIG_DIR/keybox.xml") bytes ($CONFIG_DIR/keybox.xml)"
+else
+  say "- keybox     : MISSING"
+fi
+
+[ -s "$CONFIG_DIR/target.txt" ] && say "- targets    : $(grep -c . "$CONFIG_DIR/target.txt") apps"
+
+FP=$(grep -m1 '^FINGERPRINT=' "$PIFD/custom.pif.prop" 2>/dev/null | cut -d= -f2-)
+[ -n "$FP" ] && say "- fingerprint: $FP"
+
+# --- re-apply ---------------------------------------------------------
+say "- re-applying the spoof configuration ..."
+[ -f "$MODDIR/pif_deploy.sh" ] && sh "$MODDIR/pif_deploy.sh" boot >/dev/null 2>&1
+
+say "- restarting the Google stack (GMS / Play Store) ..."
+[ -f "$MODDIR/killpi.sh" ] && sh "$MODDIR/killpi.sh" >/dev/null 2>&1
+
+say "- done. Open the integrity checker once after ~1 minute."
+exit 0

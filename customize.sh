@@ -1,0 +1,190 @@
+# shellcheck disable=SC2034
+SKIPUNZIP=1
+MIN_SDK=29
+CONFIG_DIR=/data/adb/store_falcon
+ENGINE_ID=falcon_tricky
+
+if [ "$BOOTMODE" != true ]; then
+  abort "install from a root manager, not recovery"
+fi
+
+case "$ARCH" in
+  arm64) ABI_DIR="arm64-v8a" ;;
+  arm)   ABI_DIR="armeabi-v7a" ;;
+  x64)   ABI_DIR="x86_64" ;;
+  x86)   ABI_DIR="x86" ;;
+  *)     abort "unsupported arch: $ARCH" ;;
+esac
+# Cross-check with the runtime: a 64-bit kernel with a 32-bit userspace
+# reports armv8l from uname and zygote32 from ro.zygote - install the 32-bit
+# set then (the engine still re-matches keystore2 at start time).
+if [ "$ABI_DIR" = "arm64-v8a" ]; then
+  case "$(uname -m 2>/dev/null)" in
+    armv8l|armv7*|armv8) ABI_DIR="armeabi-v7a" ;;
+  esac
+  [ "$(getprop ro.zygote 2>/dev/null)" = "zygote32" ] && ABI_DIR="armeabi-v7a"
+fi
+[ "$API" -lt "$MIN_SDK" ] && abort "needs Android 10+ (SDK $MIN_SDK)"
+
+install_file() { unzip -qqjo "$ZIPFILE" "$1" -d "$2" || abort "extract failed: $1"; }
+
+ui_print "***********************************"
+_zipver=$(unzip -p "$ZIPFILE" module.prop 2>/dev/null | sed -n 's/^version=//p' | head -1)
+ui_print "  FALCON INTEGRITY FIX  ${_zipver:-v1.1}"
+ui_print "***********************************"
+ui_print "- device : $(getprop ro.product.model)"
+ui_print "- abi    : $ABI_DIR"
+ui_print "- sdk    : $API"
+
+# --- module core files -------------------------------------------------
+# KernelSU-Next does NOT restore module.prop for us when SKIPUNZIP=1
+# (Magisk does), and nothing else is auto-extracted either.
+for f in module.prop post-fs-data.sh service.sh uninstall.sh action.sh banner.png icon.png; do
+  install_file "$f" "$MODPATH"
+done
+chmod 755 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" "$MODPATH/action.sh" 2>/dev/null
+
+# --- Play Integrity spoof half (PlayIntegrityFork) ---------------------
+# The compiled zygisk engine reads its dex and prop files from the FALCON
+# TRICKY module directory, /data/adb/modules/falcon_tricky, which
+# pif_deploy.sh maintains.
+install_file "classes.dex"   "$MODPATH"
+install_file "pif.prop"      "$MODPATH"
+install_file "migrate.sh"    "$MODPATH"
+install_file "killpi.sh"     "$MODPATH"
+install_file "pif_deploy.sh" "$MODPATH"
+# Ship every zygisk ABI present in the zip: the Zygisk host
+# loads the .so matching each process ABI, so a mixed 32/64 device works even
+# when the manager's ARCH does not match the runtime.
+_zn=0
+for _z in arm64-v8a armeabi-v7a x86 x86_64; do
+  if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "zygisk/$_z.so"; then
+    install_file "zygisk/$_z.so" "$MODPATH/zygisk"
+    _zn=$((_zn + 1))
+  fi
+done
+[ "$_zn" -eq 0 ] && ui_print "! no PIF zygisk binaries in the zip"
+[ "$_zn" -gt 0 ] && ui_print "- PIF zygisk: $_zn ABI(s) installed"
+chmod 755 "$MODPATH/migrate.sh" "$MODPATH/killpi.sh" "$MODPATH/pif_deploy.sh"
+sh "$MODPATH/pif_deploy.sh" install >/dev/null 2>&1
+ui_print "- PIF spoof engine deployed"
+
+# --- FALCON TRICKY WebUI backend tools --------------------------------
+# The FALCON TRICKY WebUI (engine_module/webroot) drives these scripts for
+# keybox management, RKP repair, PIF refresh, icon extraction and CRL checks.
+for f in falcon_keybox.sh kb_sync.sh falcon_kbcheck.sh falcon_rkp_mfr.sh \
+         rkp_fix.sh soter_fix.sh apply_pif.sh falcon_update_pif.sh icons.sh; do
+  install_file "$f" "$MODPATH"
+done
+for f in sources.conf icondump.dex busybox security_patch.txt; do
+  install_file "$f" "$MODPATH"
+done
+chmod 755 "$MODPATH"/*.sh "$MODPATH/busybox" 2>/dev/null
+# bundled keybox copy the WebUI and falcon_keybox.sh read as the reference
+install_file "keybox.xml" "$MODPATH"
+chmod 600 "$MODPATH/keybox.xml" 2>/dev/null
+# module-side PIF prop the WebUI reads/edits (seeded from the mirror)
+[ -s "$MODPATH/custom.pif.prop" ] || cp -f /data/adb/modules/falcon_tricky/custom.pif.prop "$MODPATH/custom.pif.prop" 2>/dev/null
+ui_print "- FALCON TRICKY tools installed"
+
+# --- integrated TEE engine module (FALCON TRICKY) ----------------------
+# Installed automatically together with this module, same version. When it
+# is already installed it is updated in place (its settings survive), else
+# it is staged for the next boot.
+if [ -f /data/adb/modules/$ENGINE_ID/module.prop ]; then
+  ENGINE_DEST=/data/adb/modules/$ENGINE_ID
+else
+  ENGINE_DEST=/data/adb/modules_update/$ENGINE_ID
+fi
+# SKIPUNZIP=1: the engine files are still inside the ZIP, extract them first
+unzip -qqo "$ZIPFILE" 'engine_module/*' -d "$MODPATH" 2>/dev/null || unzip -qqo "$ZIPFILE" -d "$MODPATH"
+mkdir -p "$ENGINE_DEST"
+cp -af "$MODPATH/engine_module/." "$ENGINE_DEST/" || abort "engine module copy failed"
+# the engine runs from renamed binaries, same layout attest_install produces
+_abi_lib="$ENGINE_DEST/lib/$ABI_DIR"
+if [ -d "$_abi_lib" ]; then
+  cp -f "$_abi_lib/libTEESimulator.so" "$ENGINE_DEST/libTEESimulator.so"
+  cp -f "$_abi_lib/libinject.so"       "$ENGINE_DEST/inject"
+  cp -f "$_abi_lib/libsupervisor.so"   "$ENGINE_DEST/supervisor"
+  [ -f "$_abi_lib/libcertgen.so" ] && cp -f "$_abi_lib/libcertgen.so" "$ENGINE_DEST/libcertgen.so"
+  chmod 755 "$ENGINE_DEST/inject" "$ENGINE_DEST/supervisor"
+fi
+rm -rf "$ENGINE_DEST/engine_module" 2>/dev/null
+# same version as the main module
+_ver=$(sed -n 's/^version=//p' "$MODPATH/module.prop" | head -1)
+_vc=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" | head -1)
+sed -i "s|^version=.*|version=$_ver|; s|^versionCode=.*|versionCode=$_vc|" "$ENGINE_DEST/module.prop"
+chmod 755 "$ENGINE_DEST/service.sh" "$ENGINE_DEST/post-fs-data.sh" "$ENGINE_DEST/uninstall.sh" "$ENGINE_DEST/daemon" "$ENGINE_DEST/webui.sh" 2>/dev/null
+ui_print "- FALCON TRICKY engine staged ($_ver)"
+
+# --- engine configuration: keybox + target list -----------------------
+# The engine module seeds these on boot; seed now too when missing so the
+# WebUI shows the truth right after install.
+mkdir -p "$CONFIG_DIR"
+if [ -s "$CONFIG_DIR/keybox.xml" ]; then
+  ui_print "- existing keybox kept ($(wc -c < "$CONFIG_DIR/keybox.xml") bytes)"
+else
+  install_file "engine_module/keybox.xml" "$CONFIG_DIR"
+  chmod 600 "$CONFIG_DIR/keybox.xml"
+  ui_print "- bundled keybox seeded"
+fi
+if [ -s "$CONFIG_DIR/target.txt" ]; then
+  ui_print "- existing target.txt kept"
+else
+  install_file "engine_module/target.txt" "$CONFIG_DIR"
+  ui_print "- default target.txt seeded"
+fi
+# Always hide every installed app at install time; the WebUI can trim later.
+if command -v pm >/dev/null 2>&1; then
+  pm list packages 2>/dev/null | cut -d: -f2 | while read -r _p; do
+    [ -n "$_p" ] || continue
+    grep -qx "$_p" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"
+  done
+fi
+# The three Google packages are mandatory for 3/3 protection.
+for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
+  grep -qx "$_p" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"
+done
+sort -u "$CONFIG_DIR/target.txt" > "$CONFIG_DIR/target.txt.tmp" 2>/dev/null && mv -f "$CONFIG_DIR/target.txt.tmp" "$CONFIG_DIR/target.txt" 2>/dev/null
+chmod 644 "$CONFIG_DIR/target.txt" 2>/dev/null
+ui_print "- all installed apps hidden ($(grep -c . "$CONFIG_DIR/target.txt" 2>/dev/null))"
+if [ ! -s "$CONFIG_DIR/security_patch.txt" ] && [ -s "$MODPATH/security_patch.txt" ]; then
+  cp -f "$MODPATH/security_patch.txt" "$CONFIG_DIR/security_patch.txt"
+  ui_print "- security_patch.txt seeded"
+fi
+if [ ! -f /data/adb/falcon_keysync/sources.conf ] && [ -f "$MODPATH/sources.conf" ]; then
+  mkdir -p /data/adb/falcon_keysync
+  cp -f "$MODPATH/sources.conf" /data/adb/falcon_keysync/sources.conf
+  ui_print "- keybox sources.conf seeded"
+fi
+
+ui_print "- done, reboot to start FALCON TRICKY"
+
+# --- after flashing: open the Telegram channel ------------------------
+# Runs in a detached task one second later so the installer output and the
+# manager's Reboot button are already shown; the manager stays open behind.
+TG_URL="https://t.me/FALCON_KERNEL_PRO"
+TG_DEEP="tg://resolve?domain=FALCON_KERNEL_PRO"
+AM_BIN=""
+if command -v am >/dev/null 2>&1; then AM_BIN=$(command -v am)
+elif [ -x /system/bin/am ]; then AM_BIN=/system/bin/am
+elif [ -x /system/xbin/am ]; then AM_BIN=/system/xbin/am
+fi
+if [ -n "$AM_BIN" ]; then
+  ui_print "- 📢 فتح قناة FALCON على تلجرام..."
+  TG_LAUNCH="sleep 1; \"$AM_BIN\" start --windowingMode 3 -f 0x10000000 -a android.intent.action.VIEW -d \"$TG_DEEP\" >/dev/null 2>&1 || \"$AM_BIN\" start -f 0x10000000 -a android.intent.action.VIEW -d \"$TG_DEEP\" >/dev/null 2>&1 || \"$AM_BIN\" start -f 0x10000000 -a android.intent.action.VIEW -d \"$TG_URL\" >/dev/null 2>&1"
+  SETSID=""
+  if command -v setsid >/dev/null 2>&1; then
+    SETSID=setsid
+  elif [ -x "$MODPATH/busybox" ] && "$MODPATH/busybox" true >/dev/null 2>&1; then
+    SETSID="$MODPATH/busybox setsid"
+  fi
+  if [ -n "$SETSID" ]; then
+    $SETSID sh -c "$TG_LAUNCH" >/dev/null 2>&1 &
+  else
+    ( sleep 1; "$AM_BIN" start --windowingMode 3 -f 0x10000000 -a android.intent.action.VIEW -d "$TG_DEEP" >/dev/null 2>&1 || "$AM_BIN" start -f 0x10000000 -a android.intent.action.VIEW -d "$TG_DEEP" >/dev/null 2>&1 || "$AM_BIN" start -f 0x10000000 -a android.intent.action.VIEW -d "$TG_URL" >/dev/null 2>&1 ) >/dev/null 2>&1 &
+  fi
+  ui_print "- ℹ ارجع إلى مدير الروت ثم اضغط «إعادة التشغيل» 🔁"
+else
+  ui_print "- 📢 قناة FALCON: $TG_URL"
+fi

@@ -1,0 +1,62 @@
+# FALCON INTEGRITY FIX
+
+إضافة روت (Magisk / KernelSU / KernelSU Next / APatch) تجمع نصفين في وحدة واحدة:
+
+- **FALCON TRICKY** — محرك تعتيد TEE (TEESimulator-RS) + كيبوكس مرفق + واجهة WebUI كاملة.
+- **Play Integrity** — تزييف بصمة الجهاز (PlayIntegrityFork) لتجاوز فحص Play Integrity.
+
+- المطور: **ABUFRID**
+- تلجرام: `@FALCON_KERNEL`
+- القناة: https://t.me/FALCON_KERNEL_PRO
+
+## الإصدار
+
+`v1.1` — `versionCode 2`
+
+## الميزات
+
+- محرك تعتيد TEE يقدّم شهادات keystore موقّعة بالكيبوكس للتطبيقات المستهدفة.
+- واجهة FALCON TRICKY الكاملة: إدارة قائمة التطبيقات المخفية، استيراد الكيبوكس، فحص الإبطال (CRL)،
+  إصلاح RKP/SOTER، تحديث البصمة، منافذ الكيبوكس، والتشخيص — بأكثر من 240 لغة.
+- دعم 32-بت و64-بت: تُطابَق مكتبات المحرك مع معمارية `keystore2` الفعلية عند التشغيل.
+- حذف أي وحدة من `falcon_integrity_fix` أو `falcon_tricky` يحذف الأخرى تلقائياً.
+- مراقب يحمي المحرك ويعيد تشغيله خلال ثوانٍ إن توقف، مع حماية من قاتل الذاكرة.
+- بطاقة حية في مدير الروت: الكيبوكس | Zygisk | البوت لودر مموّه | المتصلون.
+
+## البنية
+
+```
+module\                 الوحدة الأم falcon_integrity_fix
+├── customize.sh        المُثبّت (ينشر المحرك والواجهة والأدوات)
+├── post-fs-data.sh     خصائص الإقلاع + تجهيز PIF
+├── service.sh          تشغيل الخدمات + الإخفاء التلقائي + البطاقة الحية
+├── pif_deploy.sh       نشر نصف Play Integrity
+├── falcon_keybox.sh, kb_sync.sh, falcon_kbcheck.sh, rkp_fix.sh, …
+└── engine_module\      وحدة FALCON TRICKY falcon_tricky
+    ├── webroot\        واجهة WebUI (webui.html + langs + icons)
+    ├── daemon, attest.sh, lib\<abi>\
+    └── service.sh      تشغيل المحرك + المراقب
+```
+
+مسارات التشغيل على الجهاز:
+
+- `/data/adb/modules/falcon_integrity_fix` — الوحدة الأم.
+- `/data/adb/modules/falcon_tricky` — وحدة المحرك والواجهة.
+- `/data/adb/store_falcon` — إعدادات المحرك (كيبوكس، قائمة الحماية، المفاتيح).
+
+## التثبيت
+
+1. ثبّت الـ ZIP من مدير الروت.
+2. أعد التشغيل.
+3. افتح FALCON TRICKY من مدير الروت لإدارة التطبيقات المخفية والكيبوكس.
+
+## المتطلبات
+
+- Android 10-17
+- Zygisk (ZygiskNext / ReZygisk / NeoZygisk أو Zygisk المدمج)
+- ARM 32/64 (يدعم x86 أيضاً للمحرك)
+
+## تنبيه الكيبوكس
+
+الكيبوكس المرفق صالح حتى **2026-12-21** ويجب تجديده قبل ذلك — يمكنك استيراد كيبوكس جديد
+من واجهة FALCON TRICKY في أي وقت.
