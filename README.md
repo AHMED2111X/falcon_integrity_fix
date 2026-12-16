@@ -1,134 +1,62 @@
 # FALCON INTEGRITY FIX
 
-**v3.40 · versionCode 155** — a Magisk / KernelSU / KernelSU Next / APatch module
-that fixes Play Integrity on Android 10 to 17.
+إضافة روت (Magisk / KernelSU / KernelSU Next / APatch) تجمع نصفين في وحدة واحدة:
 
-[![Latest release](https://img.shields.io/github/v/release/AHMED2111X/falcon_integrity_fix?style=flat-square&label=release)](https://github.com/AHMED2111X/falcon_integrity_fix/releases/latest)
-[![Download](https://img.shields.io/badge/download-FALCONINTEGITY_FIX_V3.43.zip-2ea44f?style=flat-square)](https://github.com/AHMED2111X/falcon_integrity_fix/releases/download/v3.43/FALCONINTEGITY_FIX_V3.43.zip)
-[![Telegram](https://img.shields.io/badge/Telegram-@FALCON_KERNEL_PRO-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/FALCON_KERNEL_PRO)
+- **FALCON TRICKY** — محرك تعتيد TEE (TEESimulator-RS) + كيبوكس مرفق + واجهة WebUI كاملة.
+- **Play Integrity** — تزييف بصمة الجهاز (PlayIntegrityFork) لتجاوز فحص Play Integrity.
 
-## What it does
+- المطور: **ABUFRID**
+- تلجرام: `@FALCON_KERNEL`
+- القناة: https://t.me/FALCON_KERNEL_PRO
 
-* Hooks the keystore with [TrickyStore OSS](https://github.com/beakthoven/TrickyStoreOSS)
-  so hardware attestation uses a real certificate chain instead of a software one.
-* Ships a working keybox. On every install or update the module backs up and
-  wipes `/data/adb/tricky_store`, then forces the bundled keybox on the active
-  path and the primary slot. Boot never overwrites a valid custom keybox.
-* Keeps the spoofed build fingerprint in sync with Google's current Pixel build.
-* Spots apps that call the integrity API and hides the module from them.
-* Detects conflicting TrickyStore / Play Integrity modules without deleting or
-  disabling them, and reports keybox status in the notification.
-* Optional Widevine L1 fix for unlocked Qualcomm devices.
+## الإصدار
 
-Two separate modules are involved. This repository is the module itself.
+`v1.1` — `versionCode 2`
 
-| Module | ID | Purpose |
-| --- | --- | --- |
-| FALCON INTEGRITY FIX | `falcon_integrity_fix` | The module (this repository) |
-| FALCON TRICKY | `falcon_tricky` | Web UI companion, installed by this module |
+## الميزات
 
-## Download
+- محرك تعتيد TEE يقدّم شهادات keystore موقّعة بالكيبوكس للتطبيقات المستهدفة.
+- واجهة FALCON TRICKY الكاملة: إدارة قائمة التطبيقات المخفية، استيراد الكيبوكس، فحص الإبطال (CRL)،
+  إصلاح RKP/SOTER، تحديث البصمة، منافذ الكيبوكس، والتشخيص — بأكثر من 240 لغة.
+- دعم 32-بت و64-بت: تُطابَق مكتبات المحرك مع معمارية `keystore2` الفعلية عند التشغيل.
+- حذف أي وحدة من `falcon_integrity_fix` أو `falcon_tricky` يحذف الأخرى تلقائياً.
+- مراقب يحمي المحرك ويعيد تشغيله خلال ثوانٍ إن توقف، مع حماية من قاتل الذاكرة.
+- بطاقة حية في مدير الروت: الكيبوكس | Zygisk | البوت لودر مموّه | المتصلون.
 
-| | |
-| --- | --- |
-| Latest version | **v3.40** — `versionCode 153` |
-| Download | [`FALCONINTEGITY_FIX_V3.43.zip`](https://github.com/AHMED2111X/falcon_integrity_fix/releases/download/v3.43/FALCONINTEGITY_FIX_V3.43.zip) |
-| Release notes | [v3.34 release](https://github.com/AHMED2111X/falcon_integrity_fix/releases/tag/v3.43) |
-| Telegram | [@FALCON_KERNEL_PRO](https://t.me/FALCON_KERNEL_PRO) |
+## البنية
 
-Flash the ZIP from Magisk, KernelSU, KernelSU Next or APatch, then reboot.
-
-Devices on **v3.34 / 143** (or any older build) see **v3.34.1 / 144** as an update:
-root managers read [`update.json`](https://raw.githubusercontent.com/AHMED2111X/falcon_integrity_fix/main/update.json)
-from `main`.
-
-> **Keybox:** this build ships an RKP keybox verified against Google's revocation list and valid
-> until **21-12-2026**. It is labeled **ABUFARID / @FALCON_KERNEL** and protected against
-> modification. No keybox download source or update method is provided or documented.
-
-## Source
-
-Everything in this repository is open. The shell and JavaScript parts are plain
-text and can be read directly.
-
-### Third-party files that are shipped inside the ZIP
-
-Magisk modules have to ship compiled files, so here is where each one comes
-from and what its licence is.
-
-| File in the ZIP | Upstream project | Licence |
-| --- | --- | --- |
-| `zygisk/arm64-v8a.so`, `zygisk/armeabi-v7a.so`, `zygisk/x86.so`, `zygisk/x86_64.so` | [PlayIntegrityFork](https://github.com/osm0sis/PlayIntegrityFork) (module `playintegrityfix`) | Apache-2.0 |
-| `classes.dex` | same as above, the helper dex that reads `pif.json` | Apache-2.0 |
-| `tricky/lib/<arch>/libTrickyStoreOSS.so`, `tricky/lib/<arch>/libinject.so` | [TrickyStoreOSS](https://github.com/beakthoven/TrickyStoreOSS) | Apache-2.0 |
-| `tricky/classes.dex` | [TrickyStoreOSS](https://github.com/beakthoven/TrickyStoreOSS) | Apache-2.0 |
-| `busybox` | [BusyBox](https://busybox.net) | GPL-2.0 |
-| `falcon_tricky/webroot/**` | this repository | GPL-3.0 |
-
-The TEE-Simulator libraries are **not** part of this release. The `lib/` folder
-only holds the shared conflict and PIF-preference helpers used by the installer,
-and the keystore engine itself is TrickyStoreOSS, which is what `tricky/` holds.
-
-### Reproducing the build
-
-The ZIP is produced by `build_zip.ps1` (PowerShell 5+). It stages the files
-listed above, writes `payload.sha256` with one SHA-256 per file, then zips the
-tree.
-
-```powershell
-.\build_zip.ps1
+```
+module\                 الوحدة الأم falcon_integrity_fix
+├── customize.sh        المُثبّت (ينشر المحرك والواجهة والأدوات)
+├── post-fs-data.sh     خصائص الإقلاع + تجهيز PIF
+├── service.sh          تشغيل الخدمات + الإخفاء التلقائي + البطاقة الحية
+├── pif_deploy.sh       نشر نصف Play Integrity
+├── falcon_keybox.sh, kb_sync.sh, falcon_kbcheck.sh, rkp_fix.sh, …
+└── engine_module\      وحدة FALCON TRICKY falcon_tricky
+    ├── webroot\        واجهة WebUI (webui.html + langs + icons)
+    ├── daemon, attest.sh, lib\<abi>\
+    └── service.sh      تشغيل المحرك + المراقب
 ```
 
-The upstream binaries are not rebuilt, they are copied from the upstream
-releases:
+مسارات التشغيل على الجهاز:
 
-* PlayIntegrityFork: <https://github.com/osm0sis/PlayIntegrityFork/releases>
-* TrickyStoreOSS: <https://github.com/beakthoven/TrickyStoreOSS/releases>
+- `/data/adb/modules/falcon_integrity_fix` — الوحدة الأم.
+- `/data/adb/modules/falcon_tricky` — وحدة المحرك والواجهة.
+- `/data/adb/store_falcon` — إعدادات المحرك (كيبوكس، قائمة الحماية، المفاتيح).
 
-## Layout
+## التثبيت
 
-| Path | What it is |
-| --- | --- |
-| `module.prop` | module metadata, `id=falcon_integrity_fix` |
-| `update.json` | update manifest read by Magisk / KernelSU managers |
-| `customize.sh` | installer: stages files, backs up and wipes `/data/adb/tricky_store`, forces the bundled keybox |
-| `post-fs-data.sh` | early boot, before GMS starts |
-| `service.sh` | main service, starts the keystore engine and refreshes the fingerprint |
-| `action.sh` | the Action button, full refresh on demand |
-| `kb_sync.sh` | keybox fetcher, checks Google's revocation list before installing |
-| `falcon_keybox.sh` | manages the keybox slot and the copies kept under `/data/adb/falcon` |
-| `falcon_kbnotify.sh` | keybox status notifications |
-| `falcon_integrity_diag.sh` | on-device diagnostics report |
-| `config/`, `lib/` | conflict rules and shared installer helpers |
-| `falcon_tricky/` | the FALCON TRICKY Web UI, installed as its own module |
-| `sepolicy.rule` | SELinux rules the keystore engine needs to read the module files |
+1. ثبّت الـ ZIP من مدير الروت.
+2. أعد التشغيل.
+3. افتح FALCON TRICKY من مدير الروت لإدارة التطبيقات المخفية والكيبوكس.
 
-## Keybox
+## المتطلبات
 
-`keybox.xml` is shipped inside the release ZIP and is not committed to this
-repository on purpose, so the file stays in the release asset only.
+- Android 10-17
+- Zygisk (ZygiskNext / ReZygisk / NeoZygisk أو Zygisk المدمج)
+- ARM 32/64 (يدعم x86 أيضاً للمحرك)
 
-On every install/update the module backs up and wipes `/data/adb/tricky_store`,
-then forces the bundled keybox on both the active path and the primary slot.
-A full copy of the old directory is kept in
-`/data/adb/falcon/.slots/backups/`, together with the previous active keybox.
-Boot does not overwrite a valid custom keybox; only an install/update forces
-the bundled one.
+## تنبيه الكيبوكس
 
-To use your own keybox between updates, drop it in
-`/data/adb/tricky_store/keybox.xml` and reboot. The module keeps the active
-slot in `/data/adb/falcon/.token_cache`.
-
-## Notes
-
-* Needs a module manager that supports Zygisk (Magisk, KernelSU with
-  ZygiskNext / ReZygisk / NeoZygisk, or APatch).
-* PlayIntegrityFork is loaded from the `playintegrityfix` path, the module
-  mirrors its files there on install.
-* On Android 16 and newer the hardware attestation path changed, so the
-  fingerprint that gets used there may still need a look.
-
-## Licence
-
-GPL-3.0 for the parts written here. The bundled third-party files keep their
-own licences, listed in the table above.
+الكيبوكس المرفق صالح حتى **2026-12-21** ويجب تجديده قبل ذلك — يمكنك استيراد كيبوكس جديد
+من واجهة FALCON TRICKY في أي وقت.
