@@ -49,7 +49,7 @@ log_msg() {
 # --- تحديد الكيبوكس النشط (نفس أولوية المحرك) ---
 KB=""
 for C in \
-    /data/adb/tricky_store/keybox.xml \
+    /data/adb/store_falcon/keybox.xml \
     /data/adb/teesim/keybox.xml \
     /data/misc/keystore/omk/keybox.xml \
     "$MODDIR/keybox.xml"

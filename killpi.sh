@@ -1,26 +1,13 @@
 #!/system/bin/sh
+# killpi.sh by osm0sis @ xda-developers
+#
+# Kill the Google Play services DroidGuard and Play Store processes
+# (com.google.android.gms.unstable and com.android.vending)
 
-# ==============================================================================
-# إصلاح فحص الحماية FALCON INTEGRITY FIX - سكربت إنهاء عمليات خدمات وجوجل بلاي
-# المطور: ABUFARID | تليجرام: @FALCON_KERNEL
-# ==============================================================================
+if [ "$USER" != "root" -a "$(whoami 2>/dev/null)" != "root" ]; then
+  echo "killpi: need root permissions";
+  exit 1;
+fi;
 
-# التحقق من صلاحيات الروت باستخدام id -u بدقة
-if [ "$(id -u 2>/dev/null)" != "0" ]; then
-    echo "killpi: تتطلب العملية صلاحيات الروت (Root)"
-    exit 1
-fi
-
-# تحديد العمليات وحزم جوجل المستهدفة بالإغلاق
-TARGET_PACKAGES="com.google.android.gms.unstable com.android.vending"
-
-# حلقة إنهاء العمليات مع التحقق من توفر الأوامر تفادياً لأي فشل
-for PKG in $TARGET_PACKAGES; do
-    if command -v killall >/dev/null 2>&1; then
-        killall "$PKG" 2>/dev/null
-    elif command -v pkill >/dev/null 2>&1; then
-        pkill -f "$PKG" 2>/dev/null
-    elif command -v am >/dev/null 2>&1; then
-        am force-stop "$PKG" 2>/dev/null
-    fi
-done
+killall -v com.google.android.gms.unstable;
+killall -v com.android.vending;

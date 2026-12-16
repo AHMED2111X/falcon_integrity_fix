@@ -34,7 +34,7 @@ export PATH=/system/bin:/system/xbin:/vendor/bin:$PATH
 
 ICON_DIR="/data/adb/falcon_icons"
 ICON_WEB="/data/adb/modules/falcon_tricky/webroot/icons"
-TARGET_FILE="/data/adb/tricky_store/target.txt"
+TARGET_FILE="/data/adb/store_falcon/target.txt"
 LOG="/data/adb/falcon/icons.log"
 
 # (v3.19e) مجلد السكربت نفسه — للوصول إلى busybox المدمج مع الوحدة

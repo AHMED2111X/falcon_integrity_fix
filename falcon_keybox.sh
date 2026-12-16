@@ -6,7 +6,7 @@
 # الفكرة:
 #   - المنفذ الأساسي  : /data/adb/falcon/.token_cache   (محفوظ عند الإقلاع، ويُفرض المرفق عند التثبيت/التحديث)
 #   - (v3.28) منفذ واحد فقط: /data/adb/falcon/.token_cache
-#   - الملف النشط    : /data/adb/tricky_store/keybox.xml (يقرأه محرك Tricky Store)
+#   - الملف النشط    : /data/adb/store_falcon/keybox.xml (يقرأه محرك Tricky Store)
 #   - نسخة المرفق    : /data/adb/falcon/.token_bundle (للكشف فقط)
 #   - وسم المصدر     : /data/adb/falcon/.token_source (bundled|custom)
 #
@@ -44,7 +44,7 @@ ROOT="${ROOT%/}"
 STATE="$ROOT/data/adb/falcon/.slots"
 PRIMARY="$ROOT/data/adb/falcon/.token_cache"
 SECONDARY="$PRIMARY"   # (v3.28) منفذ واحد فقط
-ACTIVE="$ROOT/data/adb/tricky_store/keybox.xml"
+ACTIVE="$ROOT/data/adb/store_falcon/keybox.xml"
 TEESIM="$ROOT/data/adb/teesim/keybox.xml"
 SNAPSHOT="$ROOT/data/adb/falcon/.token_bundle"
 SOURCE="$ROOT/data/adb/falcon/.token_source"
@@ -470,7 +470,7 @@ force_bundled_main() {
         return 1
     fi
 
-    mkdir -p "$STATE" "$BACKUP_DIR" "$ROOT/data/adb/falcon" "$ROOT/data/adb/tricky_store" 2>/dev/null
+    mkdir -p "$STATE" "$BACKUP_DIR" "$ROOT/data/adb/falcon" "$ROOT/data/adb/store_falcon" 2>/dev/null
     chmod 700 "$ROOT/data/adb/falcon" 2>/dev/null
     command -v chown >/dev/null 2>&1 && chown 0:0 "$ROOT/data/adb/falcon" 2>/dev/null
     acquire_lock || return 2
@@ -496,8 +496,8 @@ force_bundled_main() {
     # (v3.30) حذف بقايا الكيبوكس القديم من Tricky Store حتى لا يُقرأ أي ملف سابق.
     # الملف النشط نفسه يُستبدل ذرياً بالكيبوكس المرفق في apply_active أدناه.
     rm -f "$ACTIVE.bak" "$TEESIM.bak" \
-          "$ROOT/data/adb/tricky_store/keybox.xml.bak" \
-          "$ROOT/data/adb/tricky_store"/*.bak "$legacy" 2>/dev/null
+          "$ROOT/data/adb/store_falcon/keybox.xml.bak" \
+          "$ROOT/data/adb/store_falcon"/*.bak "$legacy" 2>/dev/null
 
     # 1) تطبيق المرفق على المسار النشط — بفرض كامل بلا رفض CRL (force=1)
     if ! apply_active "$src" "المرفق (فرض التثبيت/التحديث)" 1; then
@@ -518,6 +518,33 @@ force_bundled_main() {
     # 3) الوسم والصلاحيات بعد نجاح الفرض فعلياً
     chmod 600 "$PRIMARY" "$SNAPSHOT" 2>/dev/null
     write_source bundled
+
+    # (v3.49) تحقق نهائي: النشط والأساسي يجب أن يطابقا المرفق بايتاً ببايت.
+    # بعض الأجهزة تفشل فيها mv فوق ملف محمي بـ immutable رغم إزالة العلامة،
+    # فنعيد المحاولة بـ cp مباشر ثم نتحقق مرة أخيرة قبل اعتبار العملية ناجحة.
+    if ! same_file "$src" "$ACTIVE" || ! same_file "$src" "$PRIMARY"; then
+        chattr -i "$ACTIVE" "$PRIMARY" 2>/dev/null || true
+        [ -x "$MODDIR/busybox" ] && "$MODDIR/busybox" chattr -i "$ACTIVE" "$PRIMARY" 2>/dev/null || true
+        cp -f "$src" "$ACTIVE" 2>/dev/null || true
+        cp -f "$src" "$PRIMARY" 2>/dev/null || true
+        chmod 644 "$ACTIVE" 2>/dev/null
+        chmod 600 "$PRIMARY" 2>/dev/null
+        chown 0:0 "$ACTIVE" "$PRIMARY" 2>/dev/null
+    fi
+    if ! same_file "$src" "$ACTIVE" || ! same_file "$src" "$PRIMARY"; then
+        log "فشل التحقق النهائي: الكيبوكس النشط/الأساسي لا يطابق المرفق"
+        say "⚠️ تعذّر تأكيد استبدال الكيبوكس — أعد التثبيت أو أعد التشغيل"
+        return 5
+    fi
+
+    # (v3.49) بصمة الإصدار + بصمة المرفق: يستخدمهما service.sh لفرض
+    # الاستبدال عند أي تحديث حتى لو لم يُشغَّل customize.sh.
+    _vc=$(grep -m1 '^versionCode=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2 | tr -d ' \t\r\n')
+    [ -n "$_vc" ] && printf '%s\n' "$_vc" > "$STATE/module_versioncode" 2>/dev/null
+    _ksha=$(sha256sum "$src" 2>/dev/null | awk '{print $1}')
+    [ -z "$_ksha" ] && [ -x "$MODDIR/busybox" ] && _ksha=$("$MODDIR/busybox" sha256sum "$src" 2>/dev/null | awk '{print $1}')
+    [ -n "$_ksha" ] && printf '%s\n' "$_ksha" > "$STATE/bundled_keybox.sha" 2>/dev/null
+
     log "تم فرض كيبوكس الإضافة المرفق (تثبيت/تحديث)"
     say "✅ فُرِض الكيبوكس المرفق داخل الإضافة على المنفذ الأساسي والمسار النشط"
     return 0
@@ -531,7 +558,7 @@ sync_main() {
         force_bundled_main
         return $?
     fi
-    mkdir -p "$STATE" "$BACKUP_DIR" "$ROOT/data/adb/falcon" "$ROOT/data/adb/tricky_store" 2>/dev/null
+    mkdir -p "$STATE" "$BACKUP_DIR" "$ROOT/data/adb/falcon" "$ROOT/data/adb/store_falcon" 2>/dev/null
     acquire_lock || return 2
 
     pref=$(read_pref)
@@ -577,7 +604,17 @@ sync_main() {
 
     # 3) اختيار المنفذ
     chosen=""
-    if [ "$pref" = "secondary" ]; then
+    # (v3.49) إن لم يكن المستخدم قد اختار كيبوكساً مخصصاً فالمرفق هو المرجع
+    # دائماً. هذا يمنع بقاء «المنفذ الأساسي» القديم (نسخة مرفق سابقة) بعد
+    # تحديث الوحدة، وهو سبب بقاء الكيبوكس القديم رغم تحديث الإضافة.
+    _src_tag=$(read_source)
+    if [ "$_src_tag" != "custom" ] && [ -s "$BUNDLED" ]; then
+        rc=0; kb_validate "$BUNDLED" || rc=$?
+        if [ "$rc" -eq 0 ] && ! same_file "$BUNDLED" "$PRIMARY"; then
+            chosen="bundled"
+        fi
+    fi
+    if [ -z "$chosen" ] && [ "$pref" = "secondary" ]; then
         rc=0; kb_validate "$SECONDARY" || rc=$?
         [ "$rc" -eq 0 ] && chosen="secondary"
     fi
@@ -605,6 +642,18 @@ sync_main() {
         secondary) src="$SECONDARY" ;;
         bundled)   src="$BUNDLED" ;;
     esac
+
+    # (v3.49) عند اختيار المرفق: حدّث المنفذ الأساسي واللقطة فوراً حتى لا
+    # يعود الإقلاع التالي إلى الكيبوكس القديم المحفوظ في .token_cache.
+    if [ "$chosen" = "bundled" ] && [ -n "$src" ]; then
+        if ! same_file "$src" "$PRIMARY"; then
+            copy_atomic "$src" "$PRIMARY" 600 2>/dev/null || log "تنبيه: تعذّر تحديث المنفذ الأساسي بالمرفق الجديد"
+        fi
+        if ! same_file "$src" "$SNAPSHOT"; then
+            copy_atomic "$src" "$SNAPSHOT" 600 2>/dev/null || log "تنبيه: تعذّر تحديث لقطة المرفق"
+        fi
+        write_source bundled
+    fi
 
     # 4) إن كان النشط مطابقاً بالفعل لا نعيد الكتابة (حماية من تغيير الطوابع)
     rc=0; kb_validate "$ACTIVE" || rc=$?
@@ -807,7 +856,7 @@ usage() {
 المنافذ:
   الأساسي  : /data/adb/falcon/.token_cache
   الثانوي  : /data/adb/falcon/.token_cache2
-  النشط    : /data/adb/tricky_store/keybox.xml
+  النشط    : /data/adb/store_falcon/keybox.xml
 EOF
 }
 

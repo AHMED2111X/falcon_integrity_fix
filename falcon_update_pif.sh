@@ -458,8 +458,8 @@ ok "كُتبت البصمة الجديدة: $NEW_FP"
 
 # --- 11) مزامنة الرقعة الأمنية (الموديول + Tricky Store) ---
 printf 'all=%s\n' "$SECURITY_PATCH" > "$MODDIR/security_patch.txt" 2>/dev/null
-TS_SECPAT="/data/adb/tricky_store/security_patch.txt"
-if [ -d /data/adb/tricky_store ]; then
+TS_SECPAT="/data/adb/store_falcon/security_patch.txt"
+if [ -d /data/adb/store_falcon ]; then
     [ -s "$TS_SECPAT" ] || echo "all=" > "$TS_SECPAT" 2>/dev/null
     SPC=$(printf '%s' "$SECURITY_PATCH" | tr -d '-')
     if grep -qE '^[0-9]{8}$' "$TS_SECPAT" 2>/dev/null; then

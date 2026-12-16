@@ -1,0 +1,66 @@
+#!/system/bin/sh
+# Play Integrity spoof half - PlayIntegrityFork.
+#
+# The compiled zygisk engine (libplayintegrityfix.so, in zygisk/) reads its
+# dex and prop files from a fixed mirror path, /data/adb/modules/falcon_tricky
+# (the FALCON TRICKY module directory itself), so this script keeps that
+# mirror in sync:
+#   - classes.dex from the module
+#   - pif.prop -> custom.pif.prop through the bundled migrate.sh
+#   - STRONG spoof flags enforced (spoofProvider=0: the TEE engine supplies
+#     the hardware-attested keystore provider)
+#
+# Modes:
+#   install   after flashing: fill the mirror, no GMS kill
+#   ensure    post-fs-data: fill gaps only
+#   boot      late boot: apply, and restart GMS/Play only if something changed
+
+MODDIR="${0%/*}"
+PIFD=/data/adb/modules/falcon_tricky
+MODE="${1:-boot}"
+
+mkdir -p "$PIFD" 2>/dev/null
+chmod 755 "$PIFD" 2>/dev/null
+
+CHANGED=0
+
+# 1) the dex companion the engine loads
+if [ -s "$MODDIR/classes.dex" ] && ! cmp -s "$MODDIR/classes.dex" "$PIFD/classes.dex"; then
+    cp -f "$MODDIR/classes.dex" "$PIFD/classes.dex" && CHANGED=1
+fi
+
+# 2) seed pif.prop once - never overwrite a user file
+if [ ! -s "$PIFD/pif.prop" ] && [ -s "$MODDIR/pif.prop" ]; then
+    cp -f "$MODDIR/pif.prop" "$PIFD/pif.prop" && CHANGED=1
+fi
+
+# 3) migrate pif.prop -> custom.pif.prop (Fork's own migrator, forced:
+#    the seeded prop already carries ro.* lines, which migrate.sh would
+#    otherwise treat as "already migrated")
+if [ -s "$PIFD/pif.prop" ] && [ ! -s "$PIFD/custom.pif.prop" ]; then
+    sh "$MODDIR/migrate.sh" -i -f -a "$PIFD/pif.prop" >/dev/null 2>&1
+    [ -s "$PIFD/custom.pif.prop" ] && CHANGED=1
+fi
+
+# 4) enforce the STRONG flags on every prop file the engine may read
+_svf=1
+_sdk=$(getprop ro.build.version.sdk 2>/dev/null)
+case "$_sdk" in ''|*[!0-9]*) : ;; *) [ "$_sdk" -le 32 ] && _svf=0 ;; esac
+for _f in "$PIFD/custom.pif.prop" "$PIFD/pif.prop"; do
+    [ -f "$_f" ] || continue
+    for _kv in spoofProvider=0 spoofVendingFinger=$_svf spoofBuild=1 spoofProps=1 spoofSignature=0 spoofVendingSdk=0; do
+        _k="${_kv%=*}"; _v="${_kv#*=}"
+        if grep -qE "^${_k}=" "$_f"; then
+            sed -i "s|^${_k}=.*|${_k}=${_v}|" "$_f"
+        else
+            echo "${_k}=${_v}" >> "$_f"
+        fi
+    done
+done
+chmod 644 "$PIFD/classes.dex" "$PIFD"/*.prop 2>/dev/null
+
+# 5) restart the Google stack only when something actually changed
+if [ "$MODE" = "boot" ] && [ "$CHANGED" = "1" ] && [ -f "$MODDIR/killpi.sh" ]; then
+    sh "$MODDIR/killpi.sh" >/dev/null 2>&1
+fi
+exit 0

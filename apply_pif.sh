@@ -17,12 +17,12 @@
 
 # --- مسار المحرك المجمّع (المرآة) لا يتبع معرّف الوحدة ---
 # محرك libplayintegrityfix.so المُجمّع يقرأ ملفاته حصراً من
-#   /data/adb/modules/playintegrityfix/ (مرآة ثابتة — بلا module.prop).
+#   /data/adb/modules/falcon_tricky/ (مجلد وحدة FALCON TRICKY المدمجة).
 # مجلد الوحدة الحالي = falcon_integrity_fix (لملفات السكربتات)، والنشر للمرآة عبر PIFD.
 MODDIR="${0%/*}"
 [ -n "$MODDIR" ] && [ -d "$MODDIR" ] || MODDIR="/data/adb/modules/falcon_integrity_fix"
 
-PIFD="/data/adb/modules/playintegrityfix"
+PIFD="/data/adb/modules/falcon_tricky"
 
 FALCON_DIR="/data/adb/falcon"
 LOG="/data/adb/falcon_pif.log"
@@ -52,7 +52,7 @@ valid_pif() {
 
 # --- البحث عن ملف البصمة بصيغة prop ---
 PROP_SRC=""
-for C in "$MODDIR/custom.pif.prop" "/data/adb/pif.prop" "/sdcard/custom.pif.prop" "/storage/emulated/0/custom.pif.prop" "/sdcard/Download/custom.pif.prop"; do
+for C in "$MODDIR/custom.pif.prop" "$PIFD/custom.pif.prop" "/data/adb/pif.prop" "/sdcard/custom.pif.prop" "/storage/emulated/0/custom.pif.prop" "/sdcard/Download/custom.pif.prop"; do
     [ -f "$C" ] && PROP_SRC="$C" && break
 done
 

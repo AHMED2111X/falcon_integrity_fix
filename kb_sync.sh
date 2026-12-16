@@ -24,7 +24,7 @@ CRL_COMPACT="$CRL_DIR/status.compact.json"
 CRL_URL="https://android.googleapis.com/attestation/status"
 SRC_FILE="$STATE/sources.conf"
 SRC_DEFAULT="$MODDIR/sources.conf"
-TARGET="/data/adb/tricky_store/keybox.xml"
+TARGET="/data/adb/store_falcon/keybox.xml"
 TARGET2="/data/adb/teesim/keybox.xml"
 TMP="$STATE/tmp"
 BACKUP_DIR="$STATE/backup"
@@ -391,7 +391,7 @@ install_kb() {
         cp -f "/data/adb/falcon/.token_cache" "$BACKUP_DIR/tok-user-$(date '+%Y%m%d-%H%M%S' 2>/dev/null).dat" 2>/dev/null
     fi
     ls -t "$BACKUP_DIR"/tok-*.dat 2>/dev/null | tail -n +4 | while read -r x; do rm -f "$x" 2>/dev/null; done
-    mkdir -p "/data/adb/tricky_store" "/data/adb/falcon" "/data/adb/falcon/.slots/backups" 2>/dev/null
+    mkdir -p "/data/adb/store_falcon" "/data/adb/falcon" "/data/adb/falcon/.slots/backups" 2>/dev/null
     [ -L "$TARGET" ] && rm -f "$TARGET" 2>/dev/null
     cp -f "$1" "$TARGET" 2>/dev/null || return 1
     chmod 644 "$TARGET" 2>/dev/null

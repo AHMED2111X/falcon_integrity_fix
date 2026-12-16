@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FALCON TRICKY</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0f0d;color:#7CFC9B;font-family:sans-serif;display:flex;align-items:center;justify-content:center;text-align:center}
+#m{font-size:16px;line-height:1.8;cursor:pointer}
+small{color:#889;display:block;margin-top:14px;font-size:11px}
+</style>
+</head>
+<body>
+<div id="m">🦅 جاري فتح واجهة FALCON TRICKY…<small>إن لم تفتح، اضغط هنا</small></div>
+<script>
+(function () {
+  var done = false;
+  function go() {
+    if (done) return;
+    done = true;
+    try { location.href = 'webui.html'; } catch (e) {}
+  }
+  document.getElementById('m').onclick = go;
+  setTimeout(go, 250);
+})();
+</script>
+</body>
+</html>
