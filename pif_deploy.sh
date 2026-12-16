@@ -38,8 +38,14 @@ fi
 #    the seeded prop already carries ro.* lines, which migrate.sh would
 #    otherwise treat as "already migrated")
 if [ -s "$PIFD/pif.prop" ] && [ ! -s "$PIFD/custom.pif.prop" ]; then
-    sh "$MODDIR/migrate.sh" -i -f -a "$PIFD/pif.prop" >/dev/null 2>&1
-    [ -s "$PIFD/custom.pif.prop" ] && CHANGED=1
+    # a file that already carries the migrated System-Properties lines is
+    # finished: migrate.sh refuses it, so use it as-is
+    if grep -qE '^[[:space:]]*#?[[:space:]]*\*(api_level|\.build\.id)=' "$PIFD/pif.prop" 2>/dev/null; then
+        cp -f "$PIFD/pif.prop" "$PIFD/custom.pif.prop" && CHANGED=1
+    else
+        sh "$MODDIR/migrate.sh" -i -f -a "$PIFD/pif.prop" >/dev/null 2>&1
+        [ -s "$PIFD/custom.pif.prop" ] && CHANGED=1
+    fi
 fi
 
 # 4) enforce the STRONG flags on every prop file the engine may read

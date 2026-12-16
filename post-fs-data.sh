@@ -19,6 +19,8 @@ if [ -n "$RESETPROP" ]; then
     resetprop_if_diff ro.vendor.boot.warranty_bit 0
     resetprop_if_diff ro.vendor.warranty_bit 0
     resetprop_if_diff ro.warranty_bit 0
+    resetprop_if_diff ro.boot.fmp_config 1
+    resetprop_if_diff ro.boot.dp_fw_check 1
     resetprop_if_diff ro.boot.realmebootstate green
     resetprop_if_diff ro.is_ever_orange 0
     resetprop_if_diff ro.crypto.state encrypted
