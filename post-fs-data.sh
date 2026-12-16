@@ -52,6 +52,11 @@ if [ -n "$RESETPROP" ]; then
     resetprop_if_diff ro.secure 1
 fi
 
+# --- Samsung boot hardening (v1.4) ------------------------------------
+# Samsung only: normalises verified-boot / warranty props and rebuilds the
+# target list from packages.list before system_server starts.
+[ -f "$MODPATH/samsung.sh" ] && sh "$MODPATH/samsung.sh" >/dev/null 2>&1
+
 # --- Play Integrity spoof: fill gaps early (no GMS kill here) ---------
 [ -f "$MODPATH/pif_deploy.sh" ] && sh "$MODPATH/pif_deploy.sh" ensure >/dev/null 2>&1
 

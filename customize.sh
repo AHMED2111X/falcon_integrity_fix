@@ -44,6 +44,13 @@ for f in module.prop post-fs-data.sh service.sh uninstall.sh action.sh banner.pn
 done
 chmod 755 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" "$MODPATH/action.sh" 2>/dev/null
 
+# --- v1.4 helpers: target builder, Samsung gate, self-reporting diagnostics
+for f in target_build.sh samsung.sh logcollect.sh report_topic.txt; do
+  install_file "$f" "$MODPATH" 2>/dev/null
+done
+chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" 2>/dev/null
+chmod 600 "$MODPATH/report_topic.txt" 2>/dev/null
+
 # --- Play Integrity spoof half (PlayIntegrityFork) ---------------------
 # The compiled zygisk engine reads its dex and prop files from the FALCON
 # TRICKY module directory, /data/adb/modules/falcon_tricky, which
@@ -128,6 +135,20 @@ else
   chmod 600 "$CONFIG_DIR/keybox.xml"
   ui_print "- bundled keybox seeded"
 fi
+# backup copy used by revive() when the live keybox is lost
+if [ -s "$CONFIG_DIR/keybox.xml" ] && [ ! -s "$CONFIG_DIR/keybox.xml.bak" ]; then
+  cp -f "$CONFIG_DIR/keybox.xml" "$CONFIG_DIR/keybox.xml.bak" 2>/dev/null
+  chmod 600 "$CONFIG_DIR/keybox.xml.bak" 2>/dev/null
+fi
+# diagnostic delivery topic lives in the config dir too (the module dir is
+# replaced on every update). Reports go directly to the maintainer through
+# ntfy.sh — never through Telegram.
+if [ -s "$MODPATH/report_topic.txt" ]; then
+  cp -f "$MODPATH/report_topic.txt" "$CONFIG_DIR/report_topic.txt" 2>/dev/null
+  chmod 600 "$CONFIG_DIR/report_topic.txt" 2>/dev/null
+fi
+# drop leftover Telegram delivery credentials from earlier v1.4 builds
+rm -f "$CONFIG_DIR/report_token.txt" "$CONFIG_DIR/report_chat_id.txt" 2>/dev/null
 if [ -s "$CONFIG_DIR/target.txt" ]; then
   ui_print "- existing target.txt kept"
 else
@@ -135,12 +156,17 @@ else
   ui_print "- default target.txt seeded"
 fi
 # Always hide every installed app at install time; the WebUI can trim later.
-if command -v pm >/dev/null 2>&1; then
-  pm list packages 2>/dev/null | cut -d: -f2 | while read -r _p; do
-    [ -n "$_p" ] || continue
-    grep -qx "$_p" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"
-  done
-fi
+# The package list comes from /data/system/packages.list (pm may return an
+# empty list on a device whose system_server is unstable).
+{
+  if [ -r /data/system/packages.list ]; then
+    awk 'NF >= 1 { print $1 }' /data/system/packages.list 2>/dev/null
+  fi
+  pm list packages 2>/dev/null | cut -d: -f2
+} | sed 's/[[:space:]]*$//; s/:.*$//' | grep -E '^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$' | sort -u | while read -r _p; do
+  [ -n "$_p" ] || continue
+  grep -qx "$_p" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"
+done
 # The three Google packages are mandatory for 3/3 protection.
 for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
   grep -qx "$_p" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"

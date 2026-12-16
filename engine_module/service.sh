@@ -35,9 +35,61 @@ engine_start() {
 }
 
 injected() {
-  _ks=$(pidof keystore2 2>/dev/null)
+  _ks=$(pidof keystore2 2>/dev/null | awk '{print $1}')
   [ -n "$_ks" ] || return 1
   grep -q 'libTEESimulator.so' "/proc/$_ks/maps" 2>/dev/null
+}
+
+# Full recovery: the injection lives inside keystore2's memory, so it can
+# only come back when keystore2 starts fresh. Restores the keybox from the
+# backup when needed, rebuilds an empty target list, restarts keystore2,
+# then relaunches the engine so it injects into the new keystore2 process.
+revive() {
+  _cfg=/data/adb/store_falcon
+  _main=/data/adb/modules/falcon_integrity_fix
+
+  if [ ! -s "$_cfg/keybox.xml" ] && [ -s "$_cfg/keybox.xml.bak" ]; then
+    cp -f "$_cfg/keybox.xml.bak" "$_cfg/keybox.xml" 2>/dev/null
+    chmod 600 "$_cfg/keybox.xml" 2>/dev/null
+  elif [ -s "$_cfg/keybox.xml" ] && [ ! -s "$_cfg/keybox.xml.bak" ]; then
+    cp -f "$_cfg/keybox.xml" "$_cfg/keybox.xml.bak" 2>/dev/null
+    chmod 600 "$_cfg/keybox.xml.bak" 2>/dev/null
+  fi
+
+  _tn=$(grep -c . "$_cfg/target.txt" 2>/dev/null)
+  case "$_tn" in ''|*[!0-9]*) _tn=0 ;; esac
+  if [ "$_tn" -lt 50 ] && [ -f "$_main/target_build.sh" ]; then
+    sh "$_main/target_build.sh" >/dev/null 2>&1
+  fi
+
+  for proc in TEESimulator supervisor daemon; do
+    for pid in $(pidof "$proc" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
+  done
+  pkill -9 -f TEESimulator 2>/dev/null
+
+  _ks=$(pidof keystore2 2>/dev/null)
+  for pid in $_ks; do kill -9 "$pid" 2>/dev/null; done
+  _i=0
+  while [ "$_i" -lt 15 ]; do
+    [ -n "$(pidof keystore2 2>/dev/null)" ] && break
+    sleep 1
+    _i=$((_i + 1))
+  done
+  sleep 2
+
+  attest_start
+  sleep 3
+  harden_procs
+  for _p in $(pidof keystore2 2>/dev/null); do
+    echo -1000 > "/proc/$_p/oom_score_adj" 2>/dev/null
+  done
+
+  date +%s > "$_cfg/.last_revive" 2>/dev/null
+  if injected; then
+    log -t FALCON-TRICKY "revive ok: keystore2 restarted and engine re-injected"
+  else
+    log -t FALCON-TRICKY "revive done: injection not visible yet"
+  fi
 }
 
 engine_start
@@ -61,15 +113,22 @@ crash_dump() {
 # into keystore2. A dead daemon is restarted at once; a lost injection only
 # after four consecutive misses (a full minute) so a slow first injection
 # never kills a healthy engine.
+REPORT_BIN=/data/adb/modules/falcon_integrity_fix/logcollect.sh
+report_async() {
+  [ -f "$REPORT_BIN" ] || return 0
+  ( sh "$REPORT_BIN" auto "$1" >/dev/null 2>&1 & )
+}
+
 DEATHS=0
 INJ_MISS=0
 while true; do
   sleep 15
   if ! attest_alive 2>/dev/null; then
     DEATHS=$((DEATHS + 1))
-    log -t FALCON-TRICKY "attestation engine died (x$DEATHS) - restarting"
+    log -t FALCON-TRICKY "attestation engine died (x$DEATHS) - reviving"
     crash_dump "engine died (x$DEATHS)"
-    engine_start
+    revive
+    report_async E_ENG
     INJ_MISS=0
     continue
   fi
@@ -80,9 +139,10 @@ while true; do
   else
     INJ_MISS=$((INJ_MISS + 1))
     if [ "$INJ_MISS" -ge 4 ]; then
-      log -t FALCON-TRICKY "keystore2 injection lost for ${INJ_MISS} checks - restarting engine"
+      log -t FALCON-TRICKY "keystore2 injection lost for ${INJ_MISS} checks - reviving"
       crash_dump "keystore2 injection lost (x$INJ_MISS)"
-      engine_start
+      revive
+      report_async E_KS
       INJ_MISS=0
     fi
   fi
@@ -110,7 +170,27 @@ done &
     else
       KB_TAG="🔑 Missing"
     fi
-    sed -i "s|^description=.*|description=$ENGINE_TAG \| Google: $GOOGLE_PROT/3 \| $KB_TAG|" "$MODDIR/module.prop" 2>/dev/null
+    # --- self-check: the three conditions that silently break attestation
+    # E_TGT empty/missing target list, E_KB keybox missing/truncated,
+    # E_KS keystore2 not running or not injected with libTEESimulator.
+    CODES=""
+    _tn=$(grep -c . "$TARGET_TXT" 2>/dev/null)
+    case "$_tn" in ''|*[!0-9]*) _tn=0 ;; esac
+    [ "$_tn" -lt 50 ] && CODES="$CODES E_TGT"
+    _kbsz=$(wc -c < /data/adb/store_falcon/keybox.xml 2>/dev/null)
+    case "$_kbsz" in ''|*[!0-9]*) _kbsz=0 ;; esac
+    [ "$_kbsz" -lt 200 ] && CODES="$CODES E_KB"
+    _ksp=$(pidof keystore2 2>/dev/null | awk '{print $1}')
+    if [ -z "$_ksp" ] || ! grep -q 'libTEESimulator.so' "/proc/$_ksp/maps" 2>/dev/null; then
+      CODES="$CODES E_KS"
+    fi
+    CODES=$(printf '%s' "$CODES" | sed 's/^ *//; s/ *$//')
+    if [ -z "$CODES" ]; then
+      CODES="OK"
+    else
+      report_async "$CODES"
+    fi
+    sed -i "s|^description=.*|description=$ENGINE_TAG \| Google: $GOOGLE_PROT/3 \| $KB_TAG\| selfcheck: $CODES|" "$MODDIR/module.prop" 2>/dev/null
     sleep 20
   done
 } &

@@ -53,6 +53,24 @@ until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
   CURRENT_PACKAGES_FILE="/data/adb/falcon_current_packages.txt"
   AUTO_LOG="/data/adb/falcon/auto_hide.log"
 
+  # The installed-package list: /data/system/packages.list is the on-disk
+  # database and never depends on system_server; pm is merged in with a
+  # timeout when it is healthy (on Samsung with Xposed modules pm often
+  # returns an empty list, which used to leave the auto-hide blind).
+  falcon_list_packages() {
+    {
+      if [ -r /data/system/packages.list ]; then
+        awk 'NF >= 1 { print $1 }' /data/system/packages.list 2>/dev/null
+      fi
+      if command -v timeout >/dev/null 2>&1; then
+        timeout 5 pm list packages 2>/dev/null | cut -d: -f2
+      else
+        pm list packages 2>/dev/null | cut -d: -f2
+      fi
+    } | sed 's/[[:space:]]*$//; s/:.*$//' \
+      | grep -E '^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$' | sort -u
+  }
+
   falcon_log_auto() {
     [ -n "$1" ] || return 0
     mkdir -p /data/adb/falcon 2>/dev/null
@@ -78,7 +96,7 @@ until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
   # First boot after install: remember the installed set and hide it all,
   # then only newly installed packages are added.
   if [ ! -f "$KNOWN_PACKAGES_FILE" ]; then
-    pm list packages 2>/dev/null | cut -d':' -f2 | sort -u > "$KNOWN_PACKAGES_FILE" 2>/dev/null
+    falcon_list_packages > "$KNOWN_PACKAGES_FILE" 2>/dev/null
     if [ -s "$KNOWN_PACKAGES_FILE" ]; then
       while read -r P; do
         [ -z "$P" ] && continue
@@ -88,7 +106,7 @@ until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
       done < "$KNOWN_PACKAGES_FILE"
     fi
   else
-    pm list packages 2>/dev/null | cut -d':' -f2 | sort -u > "$CURRENT_PACKAGES_FILE" 2>/dev/null
+    falcon_list_packages > "$CURRENT_PACKAGES_FILE" 2>/dev/null
     if [ -s "$CURRENT_PACKAGES_FILE" ]; then
       comm -13 "$KNOWN_PACKAGES_FILE" "$CURRENT_PACKAGES_FILE" 2>/dev/null | while read -r P; do
         [ -z "$P" ] && continue
@@ -116,9 +134,9 @@ until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
   # Keep watching for newly installed apps.
   while true; do
     sleep 10
-    rm -f /data/adb/store_falcon/*.bak 2>/dev/null
+    rm -f /data/adb/store_falcon/target.txt.bak 2>/dev/null
     rm -f /data/adb/store_falcon/*.falcon_merge 2>/dev/null
-    pm list packages 2>/dev/null | cut -d':' -f2 | sort -u > "$CURRENT_PACKAGES_FILE" 2>/dev/null
+    falcon_list_packages > "$CURRENT_PACKAGES_FILE" 2>/dev/null
     if [ ! -s "$KNOWN_PACKAGES_FILE" ] && [ -s "$CURRENT_PACKAGES_FILE" ]; then
       cp -f "$CURRENT_PACKAGES_FILE" "$KNOWN_PACKAGES_FILE" 2>/dev/null
     fi
@@ -317,5 +335,37 @@ falcon_parse_count() {
       log -t FALCON-TRICKY "engine watchdog missing - relaunching falcon_tricky service"
       ( cd /data/adb/modules/falcon_tricky && sh service.sh >/dev/null 2>&1 & )
     fi
+  done
+) &
+
+# --- 7. first-boot report (v1.4) --------------------------------------
+# One report 75 s after boot (the 6 h gate in logcollect.sh prevents
+# repeats). Gives the maintainer the device state of every install.
+(
+  sleep 75
+  [ -f "$MODDIR/logcollect.sh" ] && sh "$MODDIR/logcollect.sh" auto boot >/dev/null 2>&1
+) &
+
+# --- 8. target list health (v1.4) -------------------------------------
+# On Samsung `pm list packages` returns an empty list while system_server is
+# unstable, which used to leave target.txt empty (hidden 0, keybox 3/3 lost).
+# Rebuild from /data/system/packages.list only when the list is broken;
+# a user-trimmed list is never overwritten.
+(
+  sleep 15
+  while true; do
+    _tl=/data/adb/store_falcon/target.txt
+    _need=0
+    _cnt=$(grep -c . "$_tl" 2>/dev/null)
+    case "$_cnt" in ''|*[!0-9]*) _cnt=0 ;; esac
+    [ "$_cnt" -lt 50 ] && _need=1
+    for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
+      grep -qx "$_p" "$_tl" 2>/dev/null || _need=1
+    done
+    if [ "$_need" = 1 ] && [ -f "$MODDIR/target_build.sh" ]; then
+      log -t FALCON-TRICKY "[service] target list unhealthy (n=$_cnt) - rebuilding"
+      sh "$MODDIR/target_build.sh" >/dev/null 2>&1
+    fi
+    sleep 120
   done
 ) &
