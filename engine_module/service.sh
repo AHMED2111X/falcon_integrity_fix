@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # FALCON TRICKY - TEE attestation engine service.
-# Keeps the attestation engine alive: fast watchdog, memory-pressure
+# Keeps the attestation engine alive: 120 s watchdog, memory-pressure
 # protection and a keystore2 injection check.
 MODDIR="${0%/*}"
 [ -d "$MODDIR" ] || MODDIR="/data/adb/modules/falcon_tricky"
@@ -111,10 +111,15 @@ crash_dump() {
   fi
 }
 
-# Watchdog: every 15 s make sure the daemon is alive and still injected
-# into keystore2. A dead daemon is restarted at once; a lost injection only
-# after four consecutive misses (a full minute) so a slow first injection
-# never kills a healthy engine.
+# Watchdog (v1.7): every 120 s make sure the daemon is alive and still
+# injected into keystore2.
+#   - dead daemon  -> attest_start only: keystore2 is NOT killed (the old
+#     15 s kill-keystore2 loop was itself an E_KS source on slow devices
+#     and wiped every app's unlocked keys).
+#   - injection lost while the engine lives -> restart the engine once to
+#     re-inject into the running keystore2; only if that still fails, fall
+#     back to the full revive() (which restarts keystore2).
+# Crash-loop guards back off up to 10 min so a broken engine cannot spin.
 REPORT_BIN=/data/adb/modules/falcon_integrity_fix/logcollect.sh
 report_async() {
   [ -f "$REPORT_BIN" ] || return 0
@@ -125,19 +130,17 @@ DEATHS=0
 INJ_MISS=0
 INJ_FAILS=0
 while true; do
-  sleep 15
+  sleep 120
   if ! attest_alive 2>/dev/null; then
     DEATHS=$((DEATHS + 1))
-    log -t FALCON-TRICKY "attestation engine died (x$DEATHS) - reviving"
+    log -t FALCON-TRICKY "attestation engine died (x$DEATHS) - restarting engine"
     crash_dump "engine died (x$DEATHS)"
-    revive
+    engine_start
     report_async E_ENG
     INJ_MISS=0
-    # Crash-loop guard: an engine that keeps dying must not restart keystore2
-    # every 15 s. From the second consecutive death on, back off up to 5 min.
     if [ "$DEATHS" -ge 2 ]; then
-      _nap=$((DEATHS * 30))
-      [ "$_nap" -gt 300 ] && _nap=300
+      _nap=$((DEATHS * 60))
+      [ "$_nap" -gt 600 ] && _nap=600
       log -t FALCON-TRICKY "engine died x$DEATHS in a row - cooling ${_nap}s"
       sleep "$_nap"
     fi
@@ -150,23 +153,25 @@ while true; do
     INJ_FAILS=0
   else
     INJ_MISS=$((INJ_MISS + 1))
-    if [ "$INJ_MISS" -ge 4 ]; then
-      log -t FALCON-TRICKY "keystore2 injection lost for ${INJ_MISS} checks - reviving"
-      crash_dump "keystore2 injection lost (x$INJ_MISS)"
+    log -t FALCON-TRICKY "keystore2 injection missing (check $INJ_MISS)"
+    if [ "$INJ_MISS" -eq 2 ]; then
+      # Engine alive but not in keystore2: restart the engine so it
+      # re-injects; keystore2 itself is left running.
+      log -t FALCON-TRICKY "injection still missing - restarting engine only"
+      engine_start
+    elif [ "$INJ_MISS" -ge 3 ]; then
+      # Critical: injection did not come back after an engine restart.
+      INJ_FAILS=$((INJ_FAILS + 1))
+      log -t FALCON-TRICKY "injection lost after engine restart - full revive (x$INJ_FAILS)"
+      crash_dump "keystore2 injection lost (full revive x$INJ_FAILS)"
       revive
       report_async E_KS
       INJ_MISS=0
-      # Same guard when the engine lives but the injection never sticks.
-      if ! injected; then
-        INJ_FAILS=$((INJ_FAILS + 1))
-        if [ "$INJ_FAILS" -ge 2 ]; then
-          _nap=$((INJ_FAILS * 30))
-          [ "$_nap" -gt 300 ] && _nap=300
-          log -t FALCON-TRICKY "injection lost x$INJ_FAILS in a row - cooling ${_nap}s"
-          sleep "$_nap"
-        fi
-      else
-        INJ_FAILS=0
+      if [ "$INJ_FAILS" -ge 2 ]; then
+        _nap=$((INJ_FAILS * 120))
+        [ "$_nap" -gt 600 ] && _nap=600
+        log -t FALCON-TRICKY "injection lost x$INJ_FAILS in a row - cooling ${_nap}s"
+        sleep "$_nap"
       fi
     fi
   fi

@@ -7,6 +7,18 @@ MODDIR="${0%/*}"
 [ -d "$MODDIR" ] || MODDIR="/data/adb/modules/falcon_integrity_fix"
 cd "$MODDIR" 2>/dev/null || true
 
+# --- v1.7: conflict re-scan on every boot ------------------------------
+# A user can install a conflicting module after this one; disable it at once
+# so the TEE engine and the PIF hooks are never double-hooked.
+if [ -f "$MODDIR/conflict_scan.sh" ]; then
+  mkdir -p /data/adb/falcon 2>/dev/null
+  MODPATH="$MODDIR" sh "$MODDIR/conflict_scan.sh" /data/adb/falcon/conflict_scan.log >/dev/null 2>&1
+  _conf_n=$?
+  if [ "$_conf_n" -gt 0 ] 2>/dev/null; then
+    log -t FALCON-TRICKY "[service] disabled $_conf_n conflicting module(s) at boot"
+  fi
+fi
+
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
 
 # Apply the fingerprint and, only if something changed, restart the Google
@@ -14,6 +26,38 @@ until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
 {
   sleep 10
   [ -f "$MODDIR/pif_deploy.sh" ] && sh "$MODDIR/pif_deploy.sh" boot
+} &
+
+# --- verified-boot hash (ro.boot.vbmeta.digest) -----------------------
+# After an unlock the property reads 0000... and boot-hash detectors flag it.
+# Resolve a real 64-hex digest: keep a valid existing value, else reuse our
+# cached one, else hash the vbmeta partition (deterministic for THIS device,
+# so it stays stable across boots). Deferred so it never delays boot.
+{
+  sleep 60
+  _vb_ok() {
+    case "$1" in ''|*[!0-9a-fA-F]*) return 1 ;; esac
+    [ "${#1}" -eq 64 ] || return 1
+    case "$1" in *[!0]*) return 0 ;; *) return 1 ;; esac
+  }
+  _vb_cur=$(getprop ro.boot.vbmeta.digest 2>/dev/null | tr 'A-F' 'a-f' | tr -d ' \t\r\n')
+  if ! _vb_ok "$_vb_cur"; then
+    _vb_h=$(cat /data/adb/falcon_vbmeta_digest 2>/dev/null | tr 'A-F' 'a-f' | tr -d ' \t\r\n')
+    if ! _vb_ok "$_vb_h"; then
+      _vb_h=""
+      for _vb_p in /dev/block/by-name/vbmeta /dev/block/by-name/vbmeta_a /dev/block/by-name/vbmeta_b /dev/block/bootdevice/by-name/vbmeta; do
+        if [ -e "$_vb_p" ]; then
+          _vb_h=$(dd if="$_vb_p" bs=4096 count=16 2>/dev/null | sha256sum 2>/dev/null | cut -d' ' -f1)
+          break
+        fi
+      done
+    fi
+    if _vb_ok "$_vb_h"; then
+      printf '%s\n' "$_vb_h" > /data/adb/falcon_vbmeta_digest 2>/dev/null
+      resetprop -n ro.boot.vbmeta.digest "$_vb_h" 2>/dev/null
+      log -t FALCON-TRICKY "[service] vbmeta digest resolved: $(printf '%s' "$_vb_h" | cut -c1-16)..."
+    fi
+  fi
 } &
 
 # --- boot hooks for the FALCON TRICKY WebUI tools ---------------------
@@ -35,6 +79,46 @@ until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
   sleep 60
   [ -f "$MODDIR/icons.sh" ] && sh "$MODDIR/icons.sh" >/dev/null 2>&1
 ) &
+
+# --- v1.7: hide recovery traces on shared storage ---------------------
+# TWRP / OrangeFox / PBRP / PitchBlack leave well-known folders and marker
+# files on /sdcard that integrity detectors inspect. Move non-empty folders
+# under a hidden backup in /data/adb, drop empty ones and the dot markers.
+(
+  sleep 15
+  for _rd in TWRP Fox OrangeFox PBRP PitchBlack Recovery; do
+    _rt="/sdcard/$_rd"
+    if [ -d "$_rt" ]; then
+      if [ -n "$(ls -A "$_rt" 2>/dev/null)" ]; then
+        mv "$_rt" "/data/adb/.recovery_backup_${_rd}" 2>/dev/null
+      else
+        rmdir "$_rt" 2>/dev/null
+      fi
+    fi
+  done
+  rm -f /sdcard/.twrps /sdcard/.foxs /sdcard/.pbrp 2>/dev/null
+) &
+
+# --- v1.7: logcat / ANR / tombstone cleanup ---------------------------
+# Suppresses our log tags at the source and periodically scrubs our lines
+# from ANR/tombstone files (self-daemonizes, runs every 30 min).
+(
+  sleep 20
+  [ -f "$MODDIR/logcat_cleanup.sh" ] && MODPATH="$MODDIR" sh "$MODDIR/logcat_cleanup.sh" >/dev/null 2>&1
+) &
+
+# --- v1.7: first-boot automatic Action (once per install/update) ------
+# One automatic Action pass on the first boot after install so a fresh
+# install finishes verified without the user pressing [Action]. The marker
+# lives in MODDIR (replaced on update), so a reinstall re-bootstraps while
+# a plain reboot never repeats it.
+if [ ! -f "$MODDIR/.bootstrapped" ]; then
+  (
+    sleep 90
+    [ -f "$MODDIR/action.sh" ] && sh "$MODDIR/action.sh" >/dev/null 2>&1
+    date +%s > "$MODDIR/.bootstrapped" 2>/dev/null
+  ) &
+fi
 
 # --- 3. auto-hide newly installed apps (FALCON TRICKY toggle) ---------
 (

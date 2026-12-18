@@ -137,6 +137,14 @@ fi
 [ -z "$SPOOF_VENDING_SDK" ] && SPOOF_VENDING_SDK="0"
 [ -z "$VERBOSE_LOGS" ] && VERBOSE_LOGS="0"
 
+# Real Android 10-12L (SDK <= 32): spoofVendingFinger breaks Play Integrity
+# instead of helping, so force it off (matches pif_deploy.sh).
+_dev_sdk=$(getprop ro.build.version.sdk 2>/dev/null)
+case "$_dev_sdk" in
+    ''|*[!0-9]*) : ;;
+    *) [ "$_dev_sdk" -le 32 ] && SPOOF_VENDING_FINGER="0" ;;
+esac
+
 # --- توليد ملف JSON (بدون تعليقات: مكتبة nlohmann/json ترفض التعليقات) ---
 TMP="$MODDIR/custom.pif.json.tmp"
 {

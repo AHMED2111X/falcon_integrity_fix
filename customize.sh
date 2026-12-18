@@ -45,10 +45,11 @@ done
 chmod 755 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" "$MODPATH/action.sh" 2>/dev/null
 
 # --- v1.4 helpers: target builder, Samsung gate, self-reporting diagnostics
-for f in target_build.sh samsung.sh logcollect.sh report_topic.txt; do
+# --- v1.7 helpers: conflict scan, logcat/trace cleanup
+for f in target_build.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh; do
   install_file "$f" "$MODPATH" 2>/dev/null
 done
-chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" 2>/dev/null
+chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" 2>/dev/null
 chmod 600 "$MODPATH/report_topic.txt" 2>/dev/null
 
 # --- Play Integrity spoof half (PlayIntegrityFork) ---------------------
@@ -182,6 +183,18 @@ if [ ! -f /data/adb/falcon_keysync/sources.conf ] && [ -f "$MODPATH/sources.conf
   mkdir -p /data/adb/falcon_keysync
   cp -f "$MODPATH/sources.conf" /data/adb/falcon_keysync/sources.conf
   ui_print "- keybox sources.conf seeded"
+fi
+
+# --- v1.7: disable conflicting modules at install time ----------------
+# A conflicting module already present would fight the engine / double-hook
+# Play Integrity. The same scan runs again on every boot from service.sh.
+if [ -f "$MODPATH/conflict_scan.sh" ]; then
+  mkdir -p "$CONFIG_DIR" 2>/dev/null
+  sh "$MODPATH/conflict_scan.sh" "$CONFIG_DIR/conflict_scan.log" >/dev/null 2>&1
+  _conf_n=$?
+  if [ "$_conf_n" -gt 0 ] 2>/dev/null; then
+    ui_print "- disabled $_conf_n conflicting module(s)"
+  fi
 fi
 
 ui_print "- done, reboot to start FALCON TRICKY"

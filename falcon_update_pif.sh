@@ -395,6 +395,13 @@ SPOOF_SIGNATURE=$(get_adv spoofSignature 0)
 SPOOF_VENDING_FINGER=$(get_adv spoofVendingFinger 1)
 SPOOF_VENDING_SDK=$(get_adv spoofVendingSdk 0)
 VERBOSE_LOGS=$(get_adv verboseLogs 0)
+# Real Android 10-12L (SDK <= 32): spoofVendingFinger breaks Play Integrity,
+# so force it off (matches pif_deploy.sh / apply_pif.sh).
+_dev_sdk=$(getprop ro.build.version.sdk 2>/dev/null)
+case "$_dev_sdk" in
+    ''|*[!0-9]*) : ;;
+    *) [ "$_dev_sdk" -le 32 ] && SPOOF_VENDING_FINGER=0 ;;
+esac
 # (v3.22.3) أول مستوى API حسب الجهاز (مطابق لمنطق autopif4 في PIFork)
 case "$DEVICE" in
     oriole|raven) SDK_INT=31 ;;

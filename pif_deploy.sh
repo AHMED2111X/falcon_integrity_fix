@@ -63,6 +63,16 @@ for _f in "$PIFD/custom.pif.prop" "$PIFD/pif.prop"; do
         fi
     done
 done
+# Android 10-12L (real SDK <= 32): spoofVendingFinger breaks Play Integrity,
+# so it stays 0 — also on any JSON copies apply_pif.sh may have generated.
+if [ "$_svf" = "0" ]; then
+    for _jf in "$PIFD/custom.pif.json" "$PIFD/pif.json" /data/adb/pif.json "$MODDIR/custom.pif.json"; do
+        [ -f "$_jf" ] || continue
+        if grep -q '"spoofVendingFinger"' "$_jf" 2>/dev/null; then
+            sed -i 's|"spoofVendingFinger"[[:space:]]*:[[:space:]]*"[^"]*"|"spoofVendingFinger": "0"|' "$_jf" 2>/dev/null
+        fi
+    done
+fi
 chmod 644 "$PIFD/classes.dex" "$PIFD"/*.prop 2>/dev/null
 
 # 5) restart the Google stack only when something actually changed
