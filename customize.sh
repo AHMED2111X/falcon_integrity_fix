@@ -141,6 +141,15 @@ if [ -s "$CONFIG_DIR/keybox.xml" ] && [ ! -s "$CONFIG_DIR/keybox.xml.bak" ]; the
   cp -f "$CONFIG_DIR/keybox.xml" "$CONFIG_DIR/keybox.xml.bak" 2>/dev/null
   chmod 600 "$CONFIG_DIR/keybox.xml.bak" 2>/dev/null
 fi
+# (v1.8) Force the bundled keybox on install AND update. Keeping an existing
+# one kept an expired/revoked keybox forever (Google revokes and keyboxes
+# expire); falcon_keybox.sh backs up every previous keybox first and also
+# mirrors the result to the TEESim path when it exists.
+if [ -f "$MODPATH/falcon_keybox.sh" ]; then
+  sh "$MODPATH/falcon_keybox.sh" sync --install --quiet >/dev/null 2>&1
+  _kbq=$?
+  [ "$_kbq" -eq 0 ] && ui_print "- bundled keybox forced (active + slot)" || ui_print "! keybox sync exit $_kbq"
+fi
 # diagnostic delivery topic lives in the config dir too (the module dir is
 # replaced on every update). Reports go directly to the maintainer through
 # ntfy.sh — never through Telegram.

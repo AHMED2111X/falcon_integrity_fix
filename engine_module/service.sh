@@ -36,16 +36,28 @@ engine_start() {
   harden_procs
 }
 
+# The injection target differs by Android generation: keystore2 on Android 12+
+# (SDK 31+) and the legacy `keystore` daemon on Android 10/11 (the engine's
+# KeystoreInterceptor targets `keystore` there). Checking only keystore2 made
+# the watchdog believe a healthy Android 10/11 engine was un-injected, so it
+# restarted it forever and the keybox was never used.
+ks_target() {
+  _p=$(pidof keystore2 2>/dev/null | awk '{print $1}')
+  [ -n "$_p" ] || _p=$(pidof keystore 2>/dev/null | awk '{print $1}')
+  printf '%s' "$_p"
+}
+
 injected() {
-  _ks=$(pidof keystore2 2>/dev/null | awk '{print $1}')
+  _ks=$(ks_target)
   [ -n "$_ks" ] || return 1
   grep -q 'libTEESimulator.so' "/proc/$_ks/maps" 2>/dev/null
 }
 
-# Full recovery: the injection lives inside keystore2's memory, so it can
-# only come back when keystore2 starts fresh. Restores the keybox from the
-# backup when needed, rebuilds an empty target list, restarts keystore2,
-# then relaunches the engine so it injects into the new keystore2 process.
+# Full recovery: the injection lives inside the keystore daemon's memory, so
+# it can only come back when that daemon starts fresh. Restores the keybox
+# from the backup when needed, rebuilds an empty target list, restarts the
+# daemon (keystore2, or legacy keystore on Android 10/11), then relaunches the
+# engine so it injects into the new process.
 revive() {
   _cfg=/data/adb/store_falcon
   _main=/data/adb/modules/falcon_integrity_fix
@@ -70,10 +82,12 @@ revive() {
   pkill -9 -f TEESimulator 2>/dev/null
 
   _ks=$(pidof keystore2 2>/dev/null)
+  [ -n "$_ks" ] || _ks=$(pidof keystore 2>/dev/null)
   for pid in $_ks; do kill -9 "$pid" 2>/dev/null; done
   _i=0
   while [ "$_i" -lt 15 ]; do
     [ -n "$(pidof keystore2 2>/dev/null)" ] && break
+    [ -n "$(pidof keystore 2>/dev/null)" ] && break
     sleep 1
     _i=$((_i + 1))
   done
@@ -82,13 +96,13 @@ revive() {
   attest_start
   sleep 3
   harden_procs
-  for _p in $(pidof keystore2 2>/dev/null); do
+  for _p in $(pidof keystore2 2>/dev/null) $(pidof keystore 2>/dev/null); do
     echo -1000 > "/proc/$_p/oom_score_adj" 2>/dev/null
   done
 
   date +%s > "$_cfg/.last_revive" 2>/dev/null
   if injected; then
-    log -t FALCON-TRICKY "revive ok: keystore2 restarted and engine re-injected"
+    log -t FALCON-TRICKY "revive ok: keystore restarted and engine re-injected"
   else
     log -t FALCON-TRICKY "revive done: injection not visible yet"
   fi
@@ -111,14 +125,15 @@ crash_dump() {
   fi
 }
 
-# Watchdog (v1.7): every 120 s make sure the daemon is alive and still
-# injected into keystore2.
-#   - dead daemon  -> attest_start only: keystore2 is NOT killed (the old
-#     15 s kill-keystore2 loop was itself an E_KS source on slow devices
+# Watchdog (v1.7 / v1.8): every 120 s make sure the daemon is alive and still
+# injected into the keystore daemon (keystore2 on Android 12+, legacy
+# `keystore` on Android 10/11 — see ks_target()).
+#   - dead daemon  -> attest_start only: the keystore daemon is NOT killed (the
+#     old 15 s kill-keystore2 loop was itself an E_KS source on slow devices
 #     and wiped every app's unlocked keys).
 #   - injection lost while the engine lives -> restart the engine once to
-#     re-inject into the running keystore2; only if that still fails, fall
-#     back to the full revive() (which restarts keystore2).
+#     re-inject into the running daemon; only if that still fails, fall back
+#     to the full revive() (which restarts the daemon).
 # Crash-loop guards back off up to 10 min so a broken engine cannot spin.
 REPORT_BIN=/data/adb/modules/falcon_integrity_fix/logcollect.sh
 report_async() {
@@ -153,17 +168,17 @@ while true; do
     INJ_FAILS=0
   else
     INJ_MISS=$((INJ_MISS + 1))
-    log -t FALCON-TRICKY "keystore2 injection missing (check $INJ_MISS)"
+    log -t FALCON-TRICKY "keystore injection missing (check $INJ_MISS)"
     if [ "$INJ_MISS" -eq 2 ]; then
-      # Engine alive but not in keystore2: restart the engine so it
-      # re-injects; keystore2 itself is left running.
+      # Engine alive but not in the keystore daemon: restart the engine so it
+      # re-injects; the daemon itself is left running.
       log -t FALCON-TRICKY "injection still missing - restarting engine only"
       engine_start
     elif [ "$INJ_MISS" -ge 3 ]; then
       # Critical: injection did not come back after an engine restart.
       INJ_FAILS=$((INJ_FAILS + 1))
       log -t FALCON-TRICKY "injection lost after engine restart - full revive (x$INJ_FAILS)"
-      crash_dump "keystore2 injection lost (full revive x$INJ_FAILS)"
+      crash_dump "keystore injection lost (full revive x$INJ_FAILS)"
       revive
       report_async E_KS
       INJ_MISS=0
@@ -199,9 +214,10 @@ done &
     else
       KB_TAG="🔑 Missing"
     fi
-    # --- self-check: the three conditions that silently break attestation
+    # --- self-check: the conditions that silently break attestation
     # E_TGT empty/missing target list, E_KB keybox missing/truncated,
-    # E_KS keystore2 not running or not injected with libTEESimulator.
+    # E_KS keystore daemon (keystore2, or keystore on Android 10/11) not
+    # running or not injected with libTEESimulator.
     CODES=""
     _tn=$(grep -c . "$TARGET_TXT" 2>/dev/null)
     case "$_tn" in ''|*[!0-9]*) _tn=0 ;; esac
@@ -209,7 +225,7 @@ done &
     _kbsz=$(wc -c < /data/adb/store_falcon/keybox.xml 2>/dev/null)
     case "$_kbsz" in ''|*[!0-9]*) _kbsz=0 ;; esac
     [ "$_kbsz" -lt 200 ] && CODES="$CODES E_KB"
-    _ksp=$(pidof keystore2 2>/dev/null | awk '{print $1}')
+    _ksp=$(ks_target)
     if [ -z "$_ksp" ] || ! grep -q 'libTEESimulator.so' "/proc/$_ksp/maps" 2>/dev/null; then
       CODES="$CODES E_KS"
     fi

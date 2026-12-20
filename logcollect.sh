@@ -84,6 +84,7 @@ PKGN=0
 case "$PKGN" in ''|*[!0-9]*) PKGN=0 ;; esac
 
 KSPID=$(pidof keystore2 2>/dev/null | awk '{print $1}')
+[ -n "$KSPID" ] || KSPID=$(pidof keystore 2>/dev/null | awk '{print $1}')
 KSINJ=no
 [ -n "$KSPID" ] && grep -q 'libTEESimulator.so' "/proc/$KSPID/maps" 2>/dev/null && KSINJ=yes
 ENGPID=$(pidof TEESimulator 2>/dev/null | awk '{print $1}')

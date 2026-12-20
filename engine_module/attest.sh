@@ -37,11 +37,13 @@ attest_install() {
 attest_early() { return 1; }
 
 # Fork-based supervisor + daemon (TEESimulator-RS standard pattern).
-# The native set must match the bitness of keystore2 (the injection target),
-# not just the CPU: a 64-bit kernel with a 32-bit userspace is common on older
-# Samsung/Nubia ROMs. Pick the matching set from lib/<abi>/ before starting.
+# The native set must match the bitness of the keystore daemon (the injection
+# target), not just the CPU: a 64-bit kernel with a 32-bit userspace is common
+# on older Samsung/Nubia ROMs. The target is keystore2 on Android 12+ and the
+# legacy `keystore` on Android 10/11. Pick the matching set from lib/<abi>/.
 attest_match_abi() {
     _ks=$(pidof keystore2 2>/dev/null | awk '{print $1}')
+    [ -n "$_ks" ] || _ks=$(pidof keystore 2>/dev/null | awk '{print $1}')
     [ -n "$_ks" ] || return 0
     _kcls=$(od -An -tu1 -j4 -N1 "/proc/$_ks/exe" 2>/dev/null | tr -d ' \t\r\n')
     _cpu=$(getprop ro.product.cpu.abi 2>/dev/null)
