@@ -51,9 +51,13 @@ valid_pif() {
 }
 
 # --- البحث عن ملف البصمة بصيغة prop ---
+# (v1.9) a zero-filled / truncated prop is skipped, not used: otherwise it is
+# picked first and the whole apply aborts with "no FINGERPRINT".
 PROP_SRC=""
 for C in "$MODDIR/custom.pif.prop" "$PIFD/custom.pif.prop" "/data/adb/pif.prop" "/sdcard/custom.pif.prop" "/storage/emulated/0/custom.pif.prop" "/sdcard/Download/custom.pif.prop"; do
-    [ -f "$C" ] && PROP_SRC="$C" && break
+    [ -f "$C" ] || continue
+    grep -q '^FINGERPRINT=.*/' "$C" 2>/dev/null || continue
+    PROP_SRC="$C" && break
 done
 
 # --- تحديد ما إذا كنا بحاجة للتطبيق ---

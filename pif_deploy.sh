@@ -24,6 +24,39 @@ chmod 755 "$PIFD" 2>/dev/null
 
 CHANGED=0
 
+# 0) (v1.9) self-heal: an interrupted write or an overlay copy-up during a
+# module update can leave a prop file zero-filled (NUL bytes) with only the
+# appended flags intact. Such a file has no FINGERPRINT, so Play Integrity
+# silently falls back to the real build (BASIC only, seen on a NP05J tablet).
+# Validate before use: keep a .corrupt copy aside and let the seeding /
+# migration below rebuild from the module's clean pif.prop.
+_prop_ok() {
+    [ -s "$1" ] || return 1
+    grep -q '^FINGERPRINT=.*/' "$1" 2>/dev/null || return 1
+    if command -v tr >/dev/null 2>&1; then
+        _nul=$(tr -d '\000' < "$1" 2>/dev/null | wc -c)
+        _all=$(wc -c < "$1" 2>/dev/null)
+        case "$_nul" in ''|*[!0-9]*) return 1 ;; esac
+        case "$_all" in ''|*[!0-9]*) return 1 ;; esac
+        [ "$_nul" -eq "$_all" ] || return 1
+    fi
+    return 0
+}
+for _f in "$PIFD/pif.prop" "$PIFD/custom.pif.prop" /data/adb/pif.prop; do
+    [ -f "$_f" ] || continue
+    if ! _prop_ok "$_f"; then
+        mv -f "$_f" "$_f.corrupt" 2>/dev/null || rm -f "$_f" 2>/dev/null
+        CHANGED=1
+    fi
+done
+for _j in "$PIFD/custom.pif.json" "$PIFD/pif.json" /data/adb/pif.json; do
+    [ -f "$_j" ] || continue
+    if ! grep -q '"FINGERPRINT"' "$_j" 2>/dev/null; then
+        mv -f "$_j" "$_j.corrupt" 2>/dev/null
+        CHANGED=1
+    fi
+done
+
 # 1) the dex companion the engine loads
 if [ -s "$MODDIR/classes.dex" ] && ! cmp -s "$MODDIR/classes.dex" "$PIFD/classes.dex"; then
     cp -f "$MODDIR/classes.dex" "$PIFD/classes.dex" && CHANGED=1
