@@ -1,6 +1,16 @@
 #!/system/bin/sh
 MODPATH="${0%/*}"
 
+# --- (v2.0) Samsung-tested live SELinux policy (from v3.49) --------------
+if [ -f "$MODPATH/sepolicy.rule" ] && command -v magisk >/dev/null 2>&1; then
+    magisk policy --live --file "$MODPATH/sepolicy.rule" 2>/dev/null || true
+fi
+chcon u:object_r:system_file:s0 "$MODPATH/post-fs-data.sh" 2>/dev/null || true
+chcon -R u:object_r:system_file:s0 "$MODPATH/sepolicy.rule" 2>/dev/null || true
+
+# --- (v2.0) Magisk DenyList / Zygisk coexistence (from v3.49) -----------
+[ -f "$MODPATH/denylist.sh" ] && sh "$MODPATH/denylist.sh" >/dev/null 2>&1
+
 # --- bootloader / verified-boot props (needed for Play Integrity) -----
 RESETPROP=$(command -v resetprop 2>/dev/null)
 [ -z "$RESETPROP" ] && [ -x /data/adb/ksu/bin/resetprop ] && RESETPROP=/data/adb/ksu/bin/resetprop
@@ -43,6 +53,18 @@ if [ -n "$RESETPROP" ]; then
         resetprop_if_diff "$PROP" user
     done
 
+    resetprop_if_diff ro.boot.veritymode enforcing
+    resetprop_if_diff vendor.boot.veritymode enforcing
+    resetprop_if_diff ro.boot.vbmeta.device_state locked
+    resetprop_if_diff vendor.boot.vbmeta.device_state locked
+    resetprop_if_diff vendor.boot.verifiedbootstate green
+    resetprop_if_diff ro.boot.selinux enforcing
+    resetprop_if_diff sys.oem_unlock_allowed 0
+    delprop_if_exist persist.sys.pihooks.first_api_level
+    for LP in ro.lineage.build.version ro.lineage.version ro.lineage.display.version ro.modversion ro.cm.version; do
+        delprop_if_exist "$LP"
+    done
+
     resetprop_if_diff ro.adb.secure 1
     delprop_if_exist ro.boot.verifiedbooterror
     delprop_if_exist ro.boot.verifyerrorpart
@@ -66,7 +88,10 @@ fi
 # .security_patch from it, keeping attestation and PIF in lock-step.
 if [ -f /data/adb/modules/falcon_tricky/attest.sh ] && \
    grep -q '^ATTEST=tee$' /data/adb/modules/falcon_tricky/attest.sh 2>/dev/null && \
-   [ -s "$MODPATH/custom.pif.prop" ]; then
+   [ -s "$MODPATH/custom.pif.prop" ] && grep -q '^FINGERPRINT=' "$MODPATH/custom.pif.prop" 2>/dev/null; then
   cp -f "$MODPATH/custom.pif.prop" /data/adb/pif.prop 2>/dev/null
   chmod 644 /data/adb/pif.prop 2>/dev/null
 fi
+
+# --- (v2.0) mirror keybox to all engine paths before Zygote (Samsung OMK) -
+[ -f "$MODPATH/kb_mirror.sh" ] && sh "$MODPATH/kb_mirror.sh" boot >/dev/null 2>&1

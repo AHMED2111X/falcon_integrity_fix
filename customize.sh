@@ -4,6 +4,14 @@ MIN_SDK=29
 CONFIG_DIR=/data/adb/store_falcon
 ENGINE_ID=falcon_tricky
 
+# --- (v2.0) Samsung-tested SELinux policy (from v3.49) -------------------
+# Magisk applies the rules live at install time; KernelSU/APatch load
+# sepolicy.rule from the module directory on boot.
+if [ -f "$MODPATH/sepolicy.rule" ]; then
+    magisk policy --live --file "$MODPATH/sepolicy.rule" 2>/dev/null || true
+fi
+chcon -R u:object_r:system_file:s0 "$MODPATH" 2>/dev/null || true
+
 if [ "$BOOTMODE" != true ]; then
   abort "install from a root manager, not recovery"
 fi
@@ -36,20 +44,33 @@ ui_print "- device : $(getprop ro.product.model)"
 ui_print "- abi    : $ABI_DIR"
 ui_print "- sdk    : $API"
 
+# (v2.0, from v3.49) warn when two Zygisk implementations run at once
+if command -v magisk >/dev/null 2>&1; then
+  for _zp in /data/adb/modules/zygisk_next/module.prop /data/adb/modules/zygisksu/module.prop \
+             /data/adb/modules/neozygisk/module.prop /data/adb/modules/rezygisk/module.prop; do
+    if [ -f "$_zp" ] && [ ! -f "${_zp%/*}/disable" ]; then
+      case "$(magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null)" in
+        *value=1*) ui_print "! warning: built-in Magisk Zygisk + external Zygisk both on - disable one" ;;
+      esac
+      break
+    fi
+  done
+fi
+
 # --- module core files -------------------------------------------------
 # KernelSU-Next does NOT restore module.prop for us when SKIPUNZIP=1
 # (Magisk does), and nothing else is auto-extracted either.
-for f in module.prop post-fs-data.sh service.sh uninstall.sh action.sh banner.png icon.png; do
+for f in module.prop post-fs-data.sh service.sh uninstall.sh action.sh banner.png icon.png sepolicy.rule; do
   install_file "$f" "$MODPATH"
 done
 chmod 755 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" "$MODPATH/action.sh" 2>/dev/null
 
 # --- v1.4 helpers: target builder, Samsung gate, self-reporting diagnostics
 # --- v1.7 helpers: conflict scan, logcat/trace cleanup
-for f in target_build.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh; do
+for f in target_build.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh boot_props.sh kb_mirror.sh denylist.sh; do
   install_file "$f" "$MODPATH" 2>/dev/null
 done
-chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" 2>/dev/null
+chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" "$MODPATH/boot_props.sh" "$MODPATH/kb_mirror.sh" "$MODPATH/denylist.sh" 2>/dev/null
 chmod 600 "$MODPATH/report_topic.txt" 2>/dev/null
 
 # --- Play Integrity spoof half (PlayIntegrityFork) ---------------------
@@ -118,6 +139,8 @@ if [ -d "$_abi_lib" ]; then
   chmod 755 "$ENGINE_DEST/inject" "$ENGINE_DEST/supervisor"
 fi
 rm -rf "$ENGINE_DEST/engine_module" 2>/dev/null
+# (v2.0) leftover manager.apk from the v3.49 companion must not be shipped
+rm -f "$ENGINE_DEST/manager.apk" "$MODPATH/manager.apk" 2>/dev/null
 # same version as the main module
 _ver=$(sed -n 's/^version=//p' "$MODPATH/module.prop" | head -1)
 _vc=$(sed -n 's/^versionCode=//p' "$MODPATH/module.prop" | head -1)
@@ -148,8 +171,14 @@ fi
 if [ -f "$MODPATH/falcon_keybox.sh" ]; then
   sh "$MODPATH/falcon_keybox.sh" sync --install --quiet >/dev/null 2>&1
   _kbq=$?
-  [ "$_kbq" -eq 0 ] && ui_print "- bundled keybox forced (active + slot)" || ui_print "! keybox sync exit $_kbq"
+  if [ "$_kbq" -eq 0 ] 2>/dev/null; then
+    ui_print "- bundled keybox forced (active + slot)"
+  else
+    ui_print "! keybox sync exit $_kbq"
+  fi
 fi
+# (v2.0) mirror to every engine keybox path (Samsung OMK / TEESim / TrickyStore)
+[ -f "$MODPATH/kb_mirror.sh" ] && sh "$MODPATH/kb_mirror.sh" install >/dev/null 2>&1
 # diagnostic delivery topic lives in the config dir too (the module dir is
 # replaced on every update). Reports go directly to the maintainer through
 # ntfy.sh — never through Telegram.

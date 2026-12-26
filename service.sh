@@ -21,6 +21,17 @@ fi
 
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
 
+# --- (v2.0) Samsung-tested late-boot fixes (from v3.49) ------------------
+# Re-applies warranty / bootloader / verified-boot props after OEM ROMs
+# overwrite them post-fs-data, applies the live SELinux policy on Magisk,
+# compacts stale property values and mirrors the keybox to all engine paths
+# (store_falcon, teesim, tricky_store, /data/misc/keystore/omk).
+(
+  sleep 5
+  [ -f "$MODDIR/boot_props.sh" ] && sh "$MODDIR/boot_props.sh" >/dev/null 2>&1
+  [ -f "$MODDIR/kb_mirror.sh" ] && sh "$MODDIR/kb_mirror.sh" boot >/dev/null 2>&1
+) &
+
 # Apply the fingerprint and, only if something changed, restart the Google
 # stack so it reloads it.
 {

@@ -13,6 +13,12 @@ MODDIR="${0%/*}"
 CONFIG_DIR=/data/adb/store_falcon
 PIFD=/data/adb/modules/falcon_tricky
 
+# (v2.0) Samsung-tested live SELinux policy + keybox mirror (from v3.49)
+if [ -f "$MODDIR/sepolicy.rule" ] && command -v magisk >/dev/null 2>&1; then
+  magisk policy --live --file "$MODDIR/sepolicy.rule" 2>/dev/null || true
+fi
+[ -f "$MODDIR/kb_mirror.sh" ] && sh "$MODDIR/kb_mirror.sh" boot >/dev/null 2>&1
+
 say() { echo "$1"; }
 
 say "================================"

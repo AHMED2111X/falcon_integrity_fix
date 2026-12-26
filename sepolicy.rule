@@ -1,0 +1,34 @@
+# ==============================================================
+# FALCON INTEGRITY FIX - SELinux policy (v2.0, from v3.49 Samsung-tested rules)
+# المطور: ABUFRID | Telegram: @FALCON_KERNEL
+# ==============================================================
+# الهدف: تمكين نطاق keystore (keystore2 / keystore القديم) من قراءة ملفات
+# المحرك والكيبوكس على السياسات المشدّدة (Samsung OneUI / Knox، Realme،
+# Xiaomi، ColorOS / EMUI) حيث تمنع السياسة قراءة ملفات system_file بصمت
+# فيفشل حقن libTEESimulator.so ويبقى الكيبوكس غير مقروء.
+#
+# تُطبَّق هذه القواعد حيًّا عبر `magisk policy --live --file` على Magisk
+# (في customize.sh / post-fs-data.sh / service.sh / action.sh) وتُحمّل
+# تلقائياً من مدير الروت على KernelSU / APatch.
+
+# 1) keystore يقرأ ملفات المحرك والكيبوكس (system_file + adb_data_file)
+allow keystore {system_file adb_data_file shell_data_file} file *
+allow keystore {system_file adb_data_file shell_data_file} dir { search getattr read open }
+
+# 2) الاتصال بين عملية الحقن (root) وkeystore عبر unix_dgram_socket
+allow keystore system_file unix_dgram_socket *
+allow keystore adb_data_file unix_dgram_socket *
+allow system_file keystore unix_dgram_socket *
+allow adb_data_file keystore unix_dgram_socket *
+
+# 3) Google Play Services تقرأ ملفات الوحدة (البصمة + الكيبوكس)
+allow gmscore_app {system_file adb_data_file} file { read execute open }
+
+# 4) تطبيقات المنصة (SystemUI / Settings)
+allow platform_app {system_file adb_data_file} file { read execute open }
+
+# 5) أداة انهيار النظام تقرأ عملية keystore (لالتقاط الحقن)
+allow crash_dump keystore process *
+
+# 6) سياسة متساهلة للأجهزة ذات SELinux المشدّد (كما في v3.49)
+allow untrusted_app system_file file { read execute open }

@@ -1,2 +1,19 @@
-allow keystore {adb_data_file shell_data_file} file *
+# ==============================================================
+# FALCON TRICKY - SELinux policy (v2.0, from v3.49 Samsung-tested rules)
+# المطور: ABUFRID | Telegram: @FALCON_KERNEL
+# ==============================================================
+# see ../sepolicy.rule — duplicate for the integrated engine module so both
+# Magisk and KernelSU/APatch load the rules regardless of module order.
+
+allow keystore {system_file adb_data_file shell_data_file} file *
+allow keystore {system_file adb_data_file shell_data_file} dir { search getattr read open }
+
+allow keystore system_file unix_dgram_socket *
+allow keystore adb_data_file unix_dgram_socket *
+allow system_file keystore unix_dgram_socket *
+allow adb_data_file keystore unix_dgram_socket *
+
+allow gmscore_app {system_file adb_data_file} file { read execute open }
+allow platform_app {system_file adb_data_file} file { read execute open }
 allow crash_dump keystore process *
+allow untrusted_app system_file file { read execute open }
