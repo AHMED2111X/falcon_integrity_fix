@@ -67,10 +67,10 @@ chmod 755 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.s
 
 # --- v1.4 helpers: target builder, Samsung gate, self-reporting diagnostics
 # --- v1.7 helpers: conflict scan, logcat/trace cleanup
-for f in target_build.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh boot_props.sh kb_mirror.sh denylist.sh zygisk_host.sh; do
+for f in target_build.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh boot_props.sh kb_mirror.sh denylist.sh zygisk_host.sh card.sh; do
   install_file "$f" "$MODPATH" 2>/dev/null
 done
-chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" "$MODPATH/boot_props.sh" "$MODPATH/kb_mirror.sh" "$MODPATH/denylist.sh" "$MODPATH/zygisk_host.sh" 2>/dev/null
+chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" "$MODPATH/boot_props.sh" "$MODPATH/kb_mirror.sh" "$MODPATH/denylist.sh" "$MODPATH/zygisk_host.sh" "$MODPATH/card.sh" 2>/dev/null
 chmod 600 "$MODPATH/report_topic.txt" 2>/dev/null
 
 # --- Play Integrity spoof half (PlayIntegrityFork) ---------------------
@@ -128,6 +128,17 @@ fi
 # SKIPUNZIP=1: the engine files are still inside the ZIP, extract them first
 unzip -qqo "$ZIPFILE" 'engine_module/*' -d "$MODPATH" 2>/dev/null || unzip -qqo "$ZIPFILE" -d "$MODPATH"
 mkdir -p "$ENGINE_DEST"
+# (v2.3) safe update over a running engine: unlink the destination files
+# first. Writing over a binary that is executing or mapped fails with
+# ETXTBSY on some kernels (keystore2 keeps libTEESimulator.so mapped and
+# the daemon runs ./inject ./supervisor), which used to abort the whole
+# update with "engine module copy failed". Unlink is always allowed; the
+# new file gets a fresh inode and the old one stays alive until reboot.
+( cd "$MODPATH/engine_module" 2>/dev/null && find . -type f 2>/dev/null ) | while read -r _rel; do
+  _rel="${_rel#./}"
+  [ -n "$_rel" ] && rm -f "$ENGINE_DEST/$_rel" 2>/dev/null
+done
+rm -f "$ENGINE_DEST/libTEESimulator.so" "$ENGINE_DEST/inject" "$ENGINE_DEST/supervisor" "$ENGINE_DEST/libcertgen.so" 2>/dev/null
 cp -af "$MODPATH/engine_module/." "$ENGINE_DEST/" || abort "engine module copy failed"
 # the engine runs from renamed binaries, same layout attest_install produces
 _abi_lib="$ENGINE_DEST/lib/$ABI_DIR"
@@ -250,7 +261,83 @@ if [ -f "$MODPATH/zygisk_host.sh" ]; then
     ui_print "! Zygisk host: none - the Play Integrity half needs Zygisk"
     [ "$(root_kind)" = "kernelsu" ] && ui_print "! KernelSU UAPI: $(ksu_uapi)"
     ui_print "! $(zygisk_hint)"
+    ui_print "- تنبيه: Zygisk Next 1.5.4 يشترط KernelSU UAPI 7 (غير متوفر في KernelSU Next المستقر) — استخدم Zygisk Next 1.5.3 أو ReZygisk"
+    # (v2.3) KernelSU Next stable reports UAPI 5, so Zygisk Next 1.5.4+
+    # refuses to install there (its installer requires UAPI >= 7); the last
+    # build that installs is 1.5.3. Fetch it next to the user's downloads
+    # so the manager can install it with two taps (bounded, never fatal).
+    _zn_try=0
+    if [ "$(root_kind)" = "kernelsu" ]; then
+      case "$(ksu_uapi)" in
+        7|[89]|[1-9][0-9]*) _zn_try=0 ;;
+        *) _zn_try=1 ;;
+      esac
+    fi
+    if [ "$_zn_try" = 1 ]; then
+      _zn_name="Zygisk-Next-1.5.3-880-22a1bf5-release.zip"
+      _zn_url="https://github.com/Dr-TSNG/ZygiskNext/releases/download/v1.5.3/$_zn_name"
+      _zn_bb="$MODPATH/busybox"
+      [ -x "$_zn_bb" ] || _zn_bb=""
+      _zn_get() {
+        _zd="$1"
+        [ -d "$_zd" ] || return 1
+        rm -f "$_zd/$_zn_name.part" 2>/dev/null
+        if command -v curl >/dev/null 2>&1; then
+          curl -k -fsSL --connect-timeout 6 --max-time 60 -o "$_zd/$_zn_name.part" "$_zn_url" 2>/dev/null
+        fi
+        if [ ! -s "$_zd/$_zn_name.part" ]; then
+          if [ -n "$_zn_bb" ]; then
+            "$_zn_bb" wget -q -T 20 -O "$_zd/$_zn_name.part" --no-check-certificate "$_zn_url" 2>/dev/null
+          elif command -v wget >/dev/null 2>&1; then
+            wget -q -T 20 -O "$_zd/$_zn_name.part" --no-check-certificate "$_zn_url" 2>/dev/null
+          fi
+        fi
+        _zsz=$(wc -c < "$_zd/$_zn_name.part" 2>/dev/null)
+        case "$_zsz" in ''|*[!0-9]*) _zsz=0 ;; esac
+        if [ "$_zsz" -gt 6000000 ]; then
+          mv -f "$_zd/$_zn_name.part" "$_zd/$_zn_name" 2>/dev/null && return 0
+        fi
+        rm -f "$_zd/$_zn_name.part" 2>/dev/null
+        return 1
+      }
+      _zn_out=""
+      for _zd in /sdcard/Download /data/local/tmp; do
+        if [ -s "$_zd/$_zn_name" ]; then
+          _zsz=$(wc -c < "$_zd/$_zn_name" 2>/dev/null)
+          case "$_zsz" in ''|*[!0-9]*) _zsz=0 ;; esac
+          if [ "$_zsz" -gt 6000000 ]; then _zn_out="$_zd/$_zn_name"; break; fi
+        fi
+      done
+      if [ -n "$_zn_out" ]; then
+        ui_print "- Zygisk Next 1.5.3 already saved: $_zn_out"
+      else
+        ui_print "- fetching Zygisk Next 1.5.3 (installs on KernelSU Next UAPI 5) ..."
+        _zn_get /sdcard/Download && _zn_out="/sdcard/Download/$_zn_name"
+        if [ -z "$_zn_out" ]; then _zn_get /data/local/tmp && _zn_out="/data/local/tmp/$_zn_name"; fi
+      fi
+      if [ -n "$_zn_out" ]; then
+        ui_print "- Zygisk Next 1.5.3 saved: $_zn_out"
+        ui_print "- ثبّت Zygisk Next 1.5.3 من المدير (Modules > Install) ثم أعد التشغيل"
+      else
+        ui_print "! could not fetch Zygisk Next 1.5.3 - download it manually: $_zn_url"
+      fi
+    fi
   fi
+fi
+
+# --- (v2.3) live module card from the first second ---------------------
+# The root manager reads module.prop right after the installer returns
+# (KernelSU Next copies it into /data/adb/modules/<id>/module.prop), so the
+# card used to show the static paragraph until the first boot. Write the
+# same line the boot service keeps updating:
+#   main  : Keybox OK (exp: ...) | ZygiskNext ... | BL Spoofed | Online: N
+#   engine: Engine: Waiting for reboot | Google: 3/3 | OK (exp: ...)
+if [ -f "$MODPATH/card.sh" ]; then
+  _card=$(sh "$MODPATH/card.sh" main "$MODPATH" 2>/dev/null)
+  [ -n "$_card" ] && ui_print "- card: $_card"
+fi
+if [ -f "$ENGINE_DEST/card.sh" ]; then
+  sh "$ENGINE_DEST/card.sh" engine "$ENGINE_DEST" install >/dev/null 2>&1
 fi
 
 ui_print "- done, reboot to start FALCON TRICKY"

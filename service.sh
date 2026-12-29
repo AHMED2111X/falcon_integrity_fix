@@ -334,87 +334,15 @@ falcon_parse_count() {
   done
 ) &
 
-# --- 5. live module card (same format as the old FALCON INTEGRITY FIX) --
-# Keybox state + expiry | Zygisk engine | bootloader spoof | online users.
+# --- 5. live module card (v2.3: single writer, card.sh) ----------------
+# The classic FALCON card line, ported unchanged from v3.49: keybox state
+# + expiry | Zygisk injection | bootloader spoof | online users. card.sh
+# is also called by customize.sh and action.sh, so the card is already
+# live before the first reboot.
 (
   sleep 25
-  MODULE_PROP="$MODDIR/module.prop"
   while true; do
-    # Zygisk implementation (+ version when the module declares one)
-    ZYGISK_IMPL=""
-    for _z in "zygisk_next:ZygiskNext" "zygisksu:ZygiskNext" "neozygisk:NeoZygisk" \
-              "rezygisk:ReZygisk" "BreZygisk:BreZygisk" "brezygisk:BreZygisk"; do
-      _zdir="/data/adb/modules/${_z%%:*}"
-      if [ -f "$_zdir/module.prop" ] && [ ! -f "$_zdir/disable" ]; then
-        _zver=$(sed -n 's/^version=//p' "$_zdir/module.prop" 2>/dev/null | head -1 | awk '{print $1}')
-        ZYGISK_IMPL="${_z#*:}${_zver:+ $_zver}"
-        break
-      fi
-    done
-    if [ -z "$ZYGISK_IMPL" ]; then
-      if [ -n "$(pidof zygiskd neozygiskd rezygiskd brezygiskd 2>/dev/null)" ] || \
-         [ -S /dev/socket/zygisk ] || [ -S /dev/socket/zygiskd ] || \
-         [ -S /dev/socket/rezygisk ] || [ -S /dev/socket/rezygiskd ] || \
-         [ -S /dev/socket/neozygiskd ]; then
-        ZYGISK_IMPL="Zygisk"
-      fi
-    fi
-    if [ -n "$ZYGISK_IMPL" ]; then ZYGISK_STATUS="🟢 $ZYGISK_IMPL"; else ZYGISK_STATUS="🔴 Zygisk Not Injecting"; fi
-
-    # Bootloader spoof state (locked + hidden)
-    if [ -s /data/adb/store_falcon/keybox.xml ] || [ -f /data/adb/store_falcon/target.txt ] || \
-       [ "$(getprop ro.boot.verifiedbootstate 2>/dev/null)" = "green" ] || \
-       [ "$(getprop ro.boot.flash.locked 2>/dev/null)" = "1" ]; then
-      BL_STATUS="🟢 BL Spoofed"
-    else
-      BL_STATUS="🔴 BL Unspoofed"
-    fi
-
-    # Keybox state + expiry date
-    _kba=$(head -n 1 /data/adb/falcon_keysync/kb_state 2>/dev/null | cut -d' ' -f1 | tr -d ' \t\r\n')
-    _kbe=$(head -n 1 /data/adb/falcon_keysync/kb_alert 2>/dev/null | cut -d'|' -f2 | tr -d ' \t\r\n')
-    case "$_kbe" in
-      ''|unknown|UNKNOWN) _kbe=$(head -n 1 /data/adb/falcon_keysync/kb_expiry_cache 2>/dev/null | cut -d'|' -f1 | tr -d ' \t\r\n') ;;
-    esac
-    case "$_kbe" in
-      ''|unknown|UNKNOWN) _kbe=$(tail -n 1 /data/adb/modules/falcon_tricky/kb_expiry.txt 2>/dev/null | tr -d ' \t\r\n') ;;
-    esac
-    case "$_kbe" in ''|unknown|UNKNOWN) _kbe="" ;; esac
-    if [ -n "$_kbe" ]; then __KBEXP=" (exp: $_kbe)"; else __KBEXP=""; fi
-    KB_TAG=""
-    case "$_kba" in
-      REVOKED*)  KB_TAG="🔴 Keybox Revoked${__KBEXP} | " ;;
-      FAIL*)     KB_TAG="🟠 No Valid Keybox${__KBEXP} | " ;;
-      EXPIRED*)  KB_TAG="⛔ Keybox Expired${__KBEXP} | " ;;
-      EXPIRING*) KB_TAG="⏳ Keybox Expiring${__KBEXP} | " ;;
-      *)
-        if [ -n "$_kbe" ]; then
-          KB_TAG="Keybox OK${__KBEXP} | "
-        elif [ -s /data/adb/store_falcon/keybox.xml ]; then
-          KB_TAG="Keybox OK | "
-        fi
-        ;;
-    esac
-
-    ONLINE_USERS=$(cat /data/adb/falcon_online_count 2>/dev/null || echo 0)
-    NEW_DESC="${KB_TAG}${ZYGISK_STATUS} | ${BL_STATUS} | 👤 Online: ${ONLINE_USERS}"
-
-    # Atomic write: skip when unchanged, sed to a private temp file, verify,
-    # then mv (a half-written module.prop shows an empty card).
-    _desc_new="description=$NEW_DESC"
-    _desc_cur=$(grep '^description=' "$MODULE_PROP" 2>/dev/null | head -n 1)
-    if [ -f "$MODULE_PROP" ] && [ "$_desc_cur" != "$_desc_new" ]; then
-      _tmp="$MODULE_PROP.tmp.$$"
-      _desc_repl=$(printf '%s' "$NEW_DESC" | sed 's/[\\&@]/\\&/g' 2>/dev/null)
-      sed "s@^description=.*@description=$_desc_repl@" "$MODULE_PROP" > "$_tmp" 2>/dev/null
-      if [ -s "$_tmp" ] && [ "$(head -c 3 "$_tmp" 2>/dev/null)" = "id=" ] && \
-         grep -q '^description=' "$_tmp" 2>/dev/null; then
-        chmod 644 "$_tmp" 2>/dev/null
-        mv -f "$_tmp" "$MODULE_PROP" 2>/dev/null || rm -f "$_tmp" 2>/dev/null
-      else
-        rm -f "$_tmp" 2>/dev/null
-      fi
-    fi
+    [ -f "$MODDIR/card.sh" ] && sh "$MODDIR/card.sh" main "$MODDIR" >/dev/null 2>&1
     sleep 20
   done
 ) &

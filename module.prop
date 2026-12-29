@@ -1,9 +1,9 @@
 id=falcon_integrity_fix
 name=FALCON INTEGRITY FIX
-version=v2.2
-versionCode=13
+version=v2.3
+versionCode=14
 author=ABUFRID | Telegram: FALCON_KERNEL
-description=Play Integrity fix for Magisk / KernelSU / KernelSU Next / APatch: PlayIntegrityFork fingerprint spoofing + integrated FALCON TRICKY TEE engine module + WebUI. Android 10-17.
+description=🦅 FALCON INTEGRITY FIX — إصلاح Play Integrity + محرك FALCON TRICKY (TEE) + كيبوكس + WebUI · Android 10-17.
 banner=banner.png
 actionIcon=icon.png
 webuiIcon=icon.png

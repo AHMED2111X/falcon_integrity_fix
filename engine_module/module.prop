@@ -1,9 +1,9 @@
 id=falcon_tricky
 name=FALCON TRICKY
-version=v2.2
-versionCode=13
+version=v2.3
+versionCode=14
 author=ABUFRID | Telegram: FALCON_KERNEL
-description=TEE attestation engine (TEESimulator-RS) + bundled keybox. Installed automatically with FALCON INTEGRITY FIX.
+description=⚙️ FALCON TRICKY — محرك تعتيد TEE (TEESimulator-RS) + كيبوكس مرفق · يُثبَّت تلقائياً مع FALCON INTEGRITY FIX.
 banner=banner.png
 actionIcon=webroot/icon.png
 webuiIcon=webroot/icon.png

@@ -192,32 +192,14 @@ while true; do
   fi
 done &
 
-# Keep the manager description live (same format as the old FALCON TRICKY):
-# engine state | Google protection X/3 | keybox status with expiry.
+# Keep the manager description live - the classic FALCON TRICKY card
+# (v2.3: written by card.sh, the same script the installer and Action use):
+#   ⚙️ Engine: Running | Google: 3/3 | 🔑 OK (exp: 2027-01-08)
+# The self-check still reports E_TGT / E_KB / E_KS to the maintainer.
 {
   sleep 20
   while true; do
     TARGET_TXT=/data/adb/store_falcon/target.txt
-    if attest_alive 2>/dev/null; then ENGINE_TAG="⚙️ Engine: Running"; else ENGINE_TAG="⚙️ Engine: Stopped"; fi
-    GOOGLE_PROT=0
-    for _pkg in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
-      grep -qE "^${_pkg}!?$" "$TARGET_TXT" 2>/dev/null && GOOGLE_PROT=$((GOOGLE_PROT + 1))
-    done
-    _kbe=$(tail -n 1 "$MODDIR/kb_expiry.txt" 2>/dev/null | tr -d ' \t\r\n')
-    case "$_kbe" in ''|unknown|UNKNOWN) __KE="" ;; *) __KE=" (exp: $_kbe)" ;; esac
-    if [ -s /data/adb/store_falcon/keybox.xml ]; then
-      _kbst=$(head -n 1 /data/adb/falcon_keysync/kb_state 2>/dev/null | cut -d' ' -f1)
-      case "$_kbst" in
-        REVOKED*) KB_TAG="🔑 REVOKED${__KE}" ;;
-        *)        KB_TAG="🔑 OK${__KE}" ;;
-      esac
-    else
-      KB_TAG="🔑 Missing"
-    fi
-    # --- self-check: the conditions that silently break attestation
-    # E_TGT empty/missing target list, E_KB keybox missing/truncated,
-    # E_KS keystore daemon (keystore2, or keystore on Android 10/11) not
-    # running or not injected with libTEESimulator.
     CODES=""
     _tn=$(grep -c . "$TARGET_TXT" 2>/dev/null)
     case "$_tn" in ''|*[!0-9]*) _tn=0 ;; esac
@@ -230,12 +212,8 @@ done &
       CODES="$CODES E_KS"
     fi
     CODES=$(printf '%s' "$CODES" | sed 's/^ *//; s/ *$//')
-    if [ -z "$CODES" ]; then
-      CODES="OK"
-    else
-      report_async "$CODES"
-    fi
-    sed -i "s|^description=.*|description=$ENGINE_TAG \| Google: $GOOGLE_PROT/3 \| $KB_TAG\| selfcheck: $CODES|" "$MODDIR/module.prop" 2>/dev/null
+    [ -n "$CODES" ] && report_async "$CODES"
+    [ -f "$MODDIR/card.sh" ] && sh "$MODDIR/card.sh" engine "$MODDIR" >/dev/null 2>&1
     sleep 20
   done
 } &

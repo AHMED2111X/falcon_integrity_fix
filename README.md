@@ -11,7 +11,7 @@
 
 ## الإصدار
 
-`v2.2` — `versionCode 13`
+`v2.3` — `versionCode 14`
 
 ## الميزات
 
@@ -42,7 +42,12 @@
   - **Zygisk Next 1.5.4 (2026-12-29) صار يشترط KernelSU UAPI ≥ 7**، بينما أحدث KernelSU Next مستقر (v3.4.2) يعطي **UAPI 5** (UAPI 7 في master فقط، غير مُصدَر بعد) — لذلك تثبيت Zygisk Next 1.5.4 على تلك الأجهزة يفشل بـ `KernelSU UAPI: unknown` ثم `KernelSU UAPI 7 or newer is required` (فشل من مثبّت Zygisk Next نفسه، وليس من FALCON).
   - عندها يطبع المثبّت السبب ورقم UAPI والنسخة الصحيحة: **ثبّت Zygisk Next 1.5.3** (آخر نسخة تتثبت على UAPI 5) أو ReZygisk، ثم أعد التشغيل.
   - FALCON تُثبَّت وتعمل كاملةً (المحرك + الكيبوكس + الواجهة) حتى بدون مضيف Zygisk؛ نصف Play Integrity فقط (تزييف البصمة) هو الذي يحتاج مضيف Zygisk.
-- بطاقة حية في مدير الروت: الكيبوكس | Zygisk | البوت لودر مموّه | المتصلون + فحص ذاتي (`OK` / `E_TGT` / `E_KB` / `E_KS`).
+- **بطاقة الوحدة الحيّة كما في السابق منذ أول ثانية (v2.3)**: سكربت `card.sh` جديد هو الكاتب الوحيد لوصف الوحدتين بالصيغة القديمة (v3.49) نفسها:
+  - الرئيسية: `Keybox OK (exp: 2027-01-08) | 🟢 ZygiskNext v1.5.3 | 🟢 BL Spoofed | 👤 Online: 12`
+  - FALCON TRICKY: `⚙️ Engine: Running | Google: 3/3 | 🔑 OK (exp: 2027-01-08)`
+  - يُكتب الوصف فور التثبيت (قبل أول إعادة تشغيل — كان المدير يعرض النص الإنجليزي الثابت حتى الإقلاع)، ويُحدَّث عند كل ضغطة Action وكل 20 ثانية من `service.sh` و`engine_module/service.sh`. النص الثابت في `module.prop` صار احتياطياً فقط (سطر عربي قصير).
+- **تنزيل Zygisk Next 1.5.3 تلقائياً (v2.3)**: إذا لم يوجد مضيف Zygisk على KernelSU ورقم UAPI أقل من 7 (KernelSU Next المستقر = 5، وZygisk Next 1.5.4 يرفض التثبيت هناك)، ينزّل المثبّت `Zygisk-Next-1.5.3-880-22a1bf5-release.zip` من إصداره الرسمي إلى `/sdcard/Download` (أو `/data/local/tmp` عند تعذّر الكتابة) ويطبع مساره ورسالة عربية: ثبّته من المدير ثم أعد التشغيل.
+- **تحديث آمن فوق محرك يعمل (v2.3)**: عند تحديث الوحدة والمحرك نشط تُحذف ملفات `falcon_tricky` القديمة قبل النسخ (تجنّب `Text file busy` عند استبدال `libTEESimulator.so` المكتوب في ذاكرة `keystore2` أو `inject`/`supervisor` العاملين).
 - إخفاء كل التطبيقات المثبتة تلقائياً عند التثبيت، مع إخفاء أي تطبيق جديد يُثبَّت لاحقاً.
 - إصلاح مسار سامسونج: بناء قائمة الإخفاء من `/data/system/packages.list` + `pm` بمهلة، وضبط خصائص verified boot / warranty تلقائياً.
 - تشخيص تلقائي: عند أي خطأ يُرسل الجهاز تقرير حالته للمطور مباشرة (بدون أي قناة تلجرام).
@@ -57,6 +62,7 @@ module\                 الوحدة الأم falcon_integrity_fix
 ├── service.sh          تشغيل الخدمات + الإخفاء التلقائي + البطاقة الحية
 ├── pif_deploy.sh       نشر نصف Play Integrity
 ├── zygisk_host.sh      فحص مضيف Zygisk + KernelSU UAPI (v2.2)
+├── card.sh             كاتب بطاقة الوحدة الحيّة — رئيسية + FALCON TRICKY (v2.3)
 ├── falcon_keybox.sh, kb_sync.sh, falcon_kbcheck.sh, rkp_fix.sh, …
 └── engine_module\      وحدة FALCON TRICKY falcon_tricky
     ├── webroot\        واجهة WebUI (webui.html + langs + icons)
@@ -80,7 +86,7 @@ module\                 الوحدة الأم falcon_integrity_fix
 
 - Android 10-17
 - Zygisk (ZygiskNext / ReZygisk / NeoZygisk أو Zygisk المدمج)
-  - على KernelSU Next المستقر (UAPI 5): استخدم **Zygisk Next 1.5.3** — نسخة 1.5.4+ تشترط UAPI 7 ويرفض مثبّتها الجهاز (v2.2).
+  - على KernelSU Next المستقر (UAPI 5): استخدم **Zygisk Next 1.5.3** — نسخة 1.5.4+ تشترط UAPI 7 ويرفض مثبّتها الجهاز (v2.2). المثبّت في v2.3 ينزّل 1.5.3 تلقائياً إلى `/sdcard/Download` إن لم يكن هناك مضيف Zygisk.
 - ARM 32/64 (يدعم x86 أيضاً للمحرك)
 
 ## تنبيه الكيبوكس

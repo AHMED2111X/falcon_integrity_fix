@@ -54,6 +54,15 @@ if [ -f "$MODDIR/zygisk_host.sh" ]; then
   fi
 fi
 
+# (v2.3) refresh the module cards right now (main + FALCON TRICKY)
+if [ -f "$MODDIR/card.sh" ]; then
+  _card=$(sh "$MODDIR/card.sh" main "$MODDIR" 2>/dev/null)
+  [ -n "$_card" ] && say "- card       : $_card"
+fi
+if [ -f /data/adb/modules/falcon_tricky/card.sh ]; then
+  sh /data/adb/modules/falcon_tricky/card.sh engine /data/adb/modules/falcon_tricky >/dev/null 2>&1
+fi
+
 # --- re-apply ---------------------------------------------------------
 say "- re-applying the spoof configuration ..."
 [ -f "$MODDIR/pif_deploy.sh" ] && sh "$MODDIR/pif_deploy.sh" boot >/dev/null 2>&1
