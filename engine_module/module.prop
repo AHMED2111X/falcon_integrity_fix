@@ -1,7 +1,7 @@
 id=falcon_tricky
 name=FALCON TRICKY
-version=v2.1
-versionCode=12
+version=v2.2
+versionCode=13
 author=ABUFRID | Telegram: FALCON_KERNEL
 description=TEE attestation engine (TEESimulator-RS) + bundled keybox. Installed automatically with FALCON INTEGRITY FIX.
 banner=banner.png

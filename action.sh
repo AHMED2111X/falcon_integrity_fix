@@ -43,6 +43,17 @@ fi
 FP=$(grep -m1 '^FINGERPRINT=' "$PIFD/custom.pif.prop" 2>/dev/null | cut -d= -f2-)
 [ -n "$FP" ] && say "- fingerprint: $FP"
 
+# (v2.2) Zygisk host + KernelSU UAPI (Zygisk Next 1.5.4+ needs UAPI 7)
+if [ -f "$MODDIR/zygisk_host.sh" ]; then
+  . "$MODDIR/zygisk_host.sh"
+  if _zh=$(zygisk_host); then
+    say "- Zygisk     : $_zh"
+  else
+    [ "$(root_kind)" = "kernelsu" ] && say "- KernelSU UAPI: $(ksu_uapi)"
+    say "- Zygisk     : NONE - $(zygisk_hint)"
+  fi
+fi
+
 # --- re-apply ---------------------------------------------------------
 say "- re-applying the spoof configuration ..."
 [ -f "$MODDIR/pif_deploy.sh" ] && sh "$MODDIR/pif_deploy.sh" boot >/dev/null 2>&1

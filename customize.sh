@@ -67,10 +67,10 @@ chmod 755 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.s
 
 # --- v1.4 helpers: target builder, Samsung gate, self-reporting diagnostics
 # --- v1.7 helpers: conflict scan, logcat/trace cleanup
-for f in target_build.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh boot_props.sh kb_mirror.sh denylist.sh; do
+for f in target_build.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh boot_props.sh kb_mirror.sh denylist.sh zygisk_host.sh; do
   install_file "$f" "$MODPATH" 2>/dev/null
 done
-chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" "$MODPATH/boot_props.sh" "$MODPATH/kb_mirror.sh" "$MODPATH/denylist.sh" 2>/dev/null
+chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" "$MODPATH/boot_props.sh" "$MODPATH/kb_mirror.sh" "$MODPATH/denylist.sh" "$MODPATH/zygisk_host.sh" 2>/dev/null
 chmod 600 "$MODPATH/report_topic.txt" 2>/dev/null
 
 # --- Play Integrity spoof half (PlayIntegrityFork) ---------------------
@@ -232,6 +232,24 @@ if [ -f "$MODPATH/conflict_scan.sh" ]; then
   _conf_n=$?
   if [ "$_conf_n" -gt 0 ] 2>/dev/null; then
     ui_print "- disabled $_conf_n conflicting module(s)"
+  fi
+fi
+
+# --- (v2.2) Zygisk host + KernelSU UAPI check -------------------------
+# The Play Integrity half (zygisk/*.so) needs a Zygisk host. Zygisk Next
+# 1.5.4+ (2026-12-29) refuses to install unless KernelSU UAPI >= 7, while
+# the latest KernelSU Next release (v3.4.2) reports UAPI 5 - so on those
+# devices 1.5.4 aborts ("KernelSU UAPI: unknown / 7 or newer is required")
+# and Zygisk Next 1.5.3 is the version that installs. Report what the device
+# actually has, and the exact version to install when nothing is there yet.
+if [ -f "$MODPATH/zygisk_host.sh" ]; then
+  . "$MODPATH/zygisk_host.sh"
+  if _zh=$(zygisk_host); then
+    ui_print "- Zygisk host: $_zh"
+  else
+    ui_print "! Zygisk host: none - the Play Integrity half needs Zygisk"
+    [ "$(root_kind)" = "kernelsu" ] && ui_print "! KernelSU UAPI: $(ksu_uapi)"
+    ui_print "! $(zygisk_hint)"
   fi
 fi
 

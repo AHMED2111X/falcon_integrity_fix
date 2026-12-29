@@ -11,7 +11,7 @@
 
 ## الإصدار
 
-`v2.1` — `versionCode 12`
+`v2.2` — `versionCode 13`
 
 ## الميزات
 
@@ -38,6 +38,10 @@
   - تحذير عند تشغيل Zygisk المدمج مع خارجي في آن واحد + حذف `manager.apk` المتبقي من v3.49.
 - **تجديد الكيبوكس المرفق (v2.1)**: الكيبوكس محدّث وصالح حتى **2027-01-08 05:52 UTC** — سلسلة الشهادات تتحقق إلى Google Key Attestation CA1، والمفتاح الخاص يطابق المفتاح العام للشهادة، وغير مُبطل في قائمة الإبطال (CRL). أُزيل النص الدخيل الذي كان بين الشهادتين.
 - **التحقق من بصمة Canary (v2.1)**: البصمة `google/rango_beta/rango:CANARY/ZP11.261120.006/17159518:user/release-keys` هي أحدث بناء Canary على Google Flash Tool (Canary 202612 — بُني 2026-12-15، انتهاء تقديري 2027-01-26) — أُبقيت بلا تغيير.
+- **فحص مضيف Zygisk + KernelSU UAPI (v2.2)**: سكربت `zygisk_host.sh` جديد يفحص — عند التثبيت وزر Action — وجود مضيف Zygisk فعّال (Zygisk Next / ReZygisk / NeoZygisk / Zygisk المدمج)، وإن لم يوجد يطبع **النسخة المتوافقة مع جهازك** بدل رسالة عامة:
+  - **Zygisk Next 1.5.4 (2026-12-29) صار يشترط KernelSU UAPI ≥ 7**، بينما أحدث KernelSU Next مستقر (v3.4.2) يعطي **UAPI 5** (UAPI 7 في master فقط، غير مُصدَر بعد) — لذلك تثبيت Zygisk Next 1.5.4 على تلك الأجهزة يفشل بـ `KernelSU UAPI: unknown` ثم `KernelSU UAPI 7 or newer is required` (فشل من مثبّت Zygisk Next نفسه، وليس من FALCON).
+  - عندها يطبع المثبّت السبب ورقم UAPI والنسخة الصحيحة: **ثبّت Zygisk Next 1.5.3** (آخر نسخة تتثبت على UAPI 5) أو ReZygisk، ثم أعد التشغيل.
+  - FALCON تُثبَّت وتعمل كاملةً (المحرك + الكيبوكس + الواجهة) حتى بدون مضيف Zygisk؛ نصف Play Integrity فقط (تزييف البصمة) هو الذي يحتاج مضيف Zygisk.
 - بطاقة حية في مدير الروت: الكيبوكس | Zygisk | البوت لودر مموّه | المتصلون + فحص ذاتي (`OK` / `E_TGT` / `E_KB` / `E_KS`).
 - إخفاء كل التطبيقات المثبتة تلقائياً عند التثبيت، مع إخفاء أي تطبيق جديد يُثبَّت لاحقاً.
 - إصلاح مسار سامسونج: بناء قائمة الإخفاء من `/data/system/packages.list` + `pm` بمهلة، وضبط خصائص verified boot / warranty تلقائياً.
@@ -52,6 +56,7 @@ module\                 الوحدة الأم falcon_integrity_fix
 ├── post-fs-data.sh     خصائص الإقلاع + تجهيز PIF
 ├── service.sh          تشغيل الخدمات + الإخفاء التلقائي + البطاقة الحية
 ├── pif_deploy.sh       نشر نصف Play Integrity
+├── zygisk_host.sh      فحص مضيف Zygisk + KernelSU UAPI (v2.2)
 ├── falcon_keybox.sh, kb_sync.sh, falcon_kbcheck.sh, rkp_fix.sh, …
 └── engine_module\      وحدة FALCON TRICKY falcon_tricky
     ├── webroot\        واجهة WebUI (webui.html + langs + icons)
@@ -75,6 +80,7 @@ module\                 الوحدة الأم falcon_integrity_fix
 
 - Android 10-17
 - Zygisk (ZygiskNext / ReZygisk / NeoZygisk أو Zygisk المدمج)
+  - على KernelSU Next المستقر (UAPI 5): استخدم **Zygisk Next 1.5.3** — نسخة 1.5.4+ تشترط UAPI 7 ويرفض مثبّتها الجهاز (v2.2).
 - ARM 32/64 (يدعم x86 أيضاً للمحرك)
 
 ## تنبيه الكيبوكس
