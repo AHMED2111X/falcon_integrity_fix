@@ -52,7 +52,7 @@ status() {
   kv TARGETS "$(grep -c . "$CONFIG_DIR/target.txt" 2>/dev/null || echo 0)"
   _g=0
   for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
-    grep -qx "$_p" "$CONFIG_DIR/target.txt" 2>/dev/null && _g=$((_g + 1))
+    grep -qE "^${_p}!?$" "$CONFIG_DIR/target.txt" 2>/dev/null && _g=$((_g + 1))
   done
   kv GOOGLE "$_g"
   kv FP "$(grep -m1 '^FINGERPRINT=' "$MIRROR/custom.pif.prop" 2>/dev/null | cut -d= -f2-)"
@@ -82,8 +82,11 @@ import_keybox() {
   grep -q 'PrivateKey' "$_src" 2>/dev/null || { kv ERROR "no private key"; return 1; }
   grep -q 'Certificate' "$_src" 2>/dev/null || { kv ERROR "no certificate"; return 1; }
   mkdir -p "$CONFIG_DIR"
+  chmod 755 "$CONFIG_DIR" 2>/dev/null
   [ -s "$CONFIG_DIR/keybox.xml" ] && cp -f "$CONFIG_DIR/keybox.xml" "$CONFIG_DIR/keybox.xml.bak"
-  cp -f "$_src" "$CONFIG_DIR/keybox.xml" && chmod 600 "$CONFIG_DIR/keybox.xml"
+  [ -f "$CONFIG_DIR/keybox.xml.bak" ] && chmod 600 "$CONFIG_DIR/keybox.xml.bak" 2>/dev/null
+  # (v2.4) the live keybox is readable (644); the backup stays private (600)
+  cp -f "$_src" "$CONFIG_DIR/keybox.xml" && chmod 644 "$CONFIG_DIR/keybox.xml" 2>/dev/null && chown 0:0 "$CONFIG_DIR/keybox.xml" 2>/dev/null
   kv KEYBOX imported
 }
 
@@ -94,14 +97,22 @@ import_target() {
   mkdir -p "$CONFIG_DIR"
   cp -f "$CONFIG_DIR/target.txt" "$CONFIG_DIR/target.txt.bak" 2>/dev/null
   cp -f "$_src" "$CONFIG_DIR/target.txt"
+  chmod 644 "$CONFIG_DIR/target.txt" 2>/dev/null
   kv TARGETS "$(grep -c . "$CONFIG_DIR/target.txt")"
 }
 
 target_add() {
-  _pkg="$2"
+  # (v2.4) called as: webui.sh target add <pkg> -> package is $3
+  _pkg="$3"
   [ -n "$_pkg" ] || { kv ERROR "no package"; return 1; }
   mkdir -p "$CONFIG_DIR"
-  grep -qx "$_pkg" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_pkg" >> "$CONFIG_DIR/target.txt"
+  # (v2.4) the Google stack stays in generate mode ("!")
+  _line="$_pkg"
+  case "$_pkg" in
+    com.google.android.gms|com.google.android.gms.unstable|com.android.vending|com.google.android.gsf) _line="${_pkg}!" ;;
+  esac
+  grep -qE "^${_pkg}[!?]?$" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_line" >> "$CONFIG_DIR/target.txt"
+  chmod 644 "$CONFIG_DIR/target.txt" 2>/dev/null
   kv TARGETS "$(grep -c . "$CONFIG_DIR/target.txt")"
 }
 

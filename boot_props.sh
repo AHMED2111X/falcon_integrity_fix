@@ -72,20 +72,44 @@ for _lp in ro.lineage.build.version ro.lineage.version ro.lineage.display.versio
 done
 
 # --- 4) Sync the security patch with the active PIF fingerprint ---------
+# (v2.4) One source of truth: the SECURITY_PATCH= of the active PIF prop.
+# It is written to:
+#   - /data/adb/store_falcon/security_patch.txt (the engine's config root)
+#     as system= / vendor= / boot= so the keystore attestation stamps exactly
+#     this date (the engine reloads the file when it changes),
+#   - the *.security_patch= wildcard line of the PIF prop files,
+#   - ro.build.version.security_patch, ro.vendor.build.security_patch and
+#     ro.system.build.version.security_patch (set verbatim, never raised).
 _novo_patch=""
-if [ -s "$MODDIR/custom.pif.prop" ]; then
-  _novo_patch=$(awk -F= '/^SECURITY_PATCH=/{print $2; exit}' "$MODDIR/custom.pif.prop" 2>/dev/null | tr -d '\r ')
-fi
-case "$_novo_patch" in
-  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
-  *) _novo_patch="" ;;
-esac
+for _pf in "$MODDIR/custom.pif.prop" "$MODDIR/pif.prop" \
+           /data/adb/modules/falcon_tricky/custom.pif.prop /data/adb/modules/falcon_tricky/pif.prop; do
+  [ -s "$_pf" ] || continue
+  _novo_patch=$(awk -F= '/^SECURITY_PATCH=/{print $2; exit}' "$_pf" 2>/dev/null | tr -d '\r "')
+  case "$_novo_patch" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) break ;;
+    *) _novo_patch="" ;;
+  esac
+done
 if [ -n "$_novo_patch" ]; then
+  _cfg=/data/adb/store_falcon
+  mkdir -p "$_cfg" 2>/dev/null
+  chmod 755 "$_cfg" 2>/dev/null
+  printf 'system=%s\nvendor=%s\nboot=%s\n' "$_novo_patch" "$_novo_patch" "$_novo_patch" \
+    > "$_cfg/security_patch.txt" 2>/dev/null
+  chmod 644 "$_cfg/security_patch.txt" 2>/dev/null
+  chown 0:0 "$_cfg/security_patch.txt" 2>/dev/null
+  # wildcard prop the PIF hook reports to every app
+  for _pf in "$MODDIR/custom.pif.prop" /data/adb/modules/falcon_tricky/custom.pif.prop; do
+    [ -f "$_pf" ] || continue
+    if grep -qE '^#?\*\.security_patch=' "$_pf" 2>/dev/null; then
+      sed -i "s|^[#]\?\*\.security_patch=.*|*.security_patch=$_novo_patch|" "$_pf" 2>/dev/null
+    else
+      printf '*.security_patch=%s\n' "$_novo_patch" >> "$_pf" 2>/dev/null
+    fi
+  done
   set_prop_if_diff ro.build.version.security_patch "$_novo_patch"
   set_prop_if_diff ro.vendor.build.security_patch "$_novo_patch"
-  mkdir -p /data/adb/tricky_store 2>/dev/null
-  printf 'all=%s\n' "$_novo_patch" > /data/adb/tricky_store/security_patch.txt 2>/dev/null
-  chmod 644 /data/adb/tricky_store/security_patch.txt 2>/dev/null
+  set_prop_if_diff ro.system.build.version.security_patch "$_novo_patch"
 fi
 
 # --- 5) Compact the property space (drop stale overwritten values) ------

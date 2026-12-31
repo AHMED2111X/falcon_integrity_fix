@@ -62,13 +62,18 @@ revive() {
   _cfg=/data/adb/store_falcon
   _main=/data/adb/modules/falcon_integrity_fix
 
+  # (v2.4) readable config dir + live keybox (755/644), private backup (600)
+  chmod 755 "$_cfg" 2>/dev/null
+
   if [ ! -s "$_cfg/keybox.xml" ] && [ -s "$_cfg/keybox.xml.bak" ]; then
     cp -f "$_cfg/keybox.xml.bak" "$_cfg/keybox.xml" 2>/dev/null
-    chmod 600 "$_cfg/keybox.xml" 2>/dev/null
+    chmod 644 "$_cfg/keybox.xml" 2>/dev/null
+    chown 0:0 "$_cfg/keybox.xml" 2>/dev/null
   elif [ -s "$_cfg/keybox.xml" ] && [ ! -s "$_cfg/keybox.xml.bak" ]; then
     cp -f "$_cfg/keybox.xml" "$_cfg/keybox.xml.bak" 2>/dev/null
     chmod 600 "$_cfg/keybox.xml.bak" 2>/dev/null
   fi
+  [ -f "$_cfg/keybox.xml" ] && chmod 644 "$_cfg/keybox.xml" 2>/dev/null
 
   _tn=$(grep -c . "$_cfg/target.txt" 2>/dev/null)
   case "$_tn" in ''|*[!0-9]*) _tn=0 ;; esac

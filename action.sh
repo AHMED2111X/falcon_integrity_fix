@@ -18,6 +18,13 @@ if [ -f "$MODDIR/sepolicy.rule" ] && command -v magisk >/dev/null 2>&1; then
   magisk policy --live --file "$MODDIR/sepolicy.rule" 2>/dev/null || true
 fi
 [ -f "$MODDIR/kb_mirror.sh" ] && sh "$MODDIR/kb_mirror.sh" boot >/dev/null 2>&1
+# (v2.4) readable engine config (755 dir / 644 keybox) + patch-level sync
+chmod 755 "$CONFIG_DIR" 2>/dev/null
+[ -f "$CONFIG_DIR/keybox.xml" ] && chmod 644 "$CONFIG_DIR/keybox.xml" 2>/dev/null
+[ -f "$CONFIG_DIR/keybox.xml.bak" ] && chmod 600 "$CONFIG_DIR/keybox.xml.bak" 2>/dev/null
+[ -f "$CONFIG_DIR/target.txt" ] && chmod 644 "$CONFIG_DIR/target.txt" 2>/dev/null
+[ -f "$CONFIG_DIR/security_patch.txt" ] && chmod 644 "$CONFIG_DIR/security_patch.txt" 2>/dev/null
+[ -f "$MODDIR/boot_props.sh" ] && sh "$MODDIR/boot_props.sh" >/dev/null 2>&1
 
 say() { echo "$1"; }
 

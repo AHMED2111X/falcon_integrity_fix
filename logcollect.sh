@@ -167,8 +167,8 @@ REP="$LOGDIR/report_${DEVID}_${STAMP}.txt"
 
   echo ""
   echo "===== TARGET CHECK ====="
-  for p in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
-    if grep -qx "$p" "$TGT" 2>/dev/null; then echo "have $p"; else echo "MISS $p"; fi
+  for p in com.google.android.gms com.google.android.gms.unstable com.android.vending com.google.android.gsf; do
+    if grep -qE "^${p}[!?]?$" "$TGT" 2>/dev/null; then echo "have $p"; else echo "MISS $p"; fi
   done
 
   echo ""

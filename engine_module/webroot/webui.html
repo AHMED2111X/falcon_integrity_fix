@@ -689,6 +689,8 @@ var LANG_KEY = 'falcon_tricky_lang';
 var PKG_CACHE = '/data/adb/falcon_pkg_cache.txt';
 var PKG_CACHE_USER = '/data/adb/falcon_pkg_user_cache.txt';
 var MANDATORY = ['com.google.android.gms', 'com.google.android.gms.unstable', 'com.android.vending'];
+/* (v2.4) the Google stack is always written in generate mode ("!") */
+var FORCED = ['com.google.android.gms', 'com.google.android.gms.unstable', 'com.android.vending', 'com.google.android.gsf'];
 var TIMEOUT = 60;
 
 /* ------------------------------- الترجمة ------------------------------- */
@@ -2607,7 +2609,7 @@ var state = {
 };
 
 function loadDemo() {
-    state.target = ['com.google.android.gms', 'com.google.android.gms.unstable', 'com.android.vending',
+    state.target = ['com.google.android.gms!', 'com.google.android.gms.unstable!', 'com.android.vending!', 'com.google.android.gsf!',
         'com.netflix.mediaclient', 'com.whatsapp', 'com.discord', 'com.roblox.client',
         'com.spotify.music', 'com.shahid.app', 'com.tencent.ig', 'com.supercell.clashofclans'];
     state.all = ['com.google.android.gms', 'com.android.vending', 'com.google.android.gms.unstable',
@@ -2792,9 +2794,11 @@ function saveTarget(list, note, cb, verifyPkg) {
     state.target.forEach(function (l) { prev[stripBang(l)] = true; });
 
     var out = [];
-    MANDATORY.forEach(function (m) { if (out.indexOf(m) === -1) out.push(m); });
+    // (v2.4) the Google stack is forced in generate mode ("!") — once, never duplicated
+    FORCED.forEach(function (m) { if (out.indexOf(m + '!') === -1) out.push(m + '!'); });
     (list || []).forEach(function (p) {
         if (!/^[A-Za-z0-9._]+!?$/.test(p)) { logLine(tf('logBadEntry', { a: esc(p) })); return; }
+        if (FORCED.indexOf(stripBang(p)) !== -1) return;
         if (out.indexOf(p) === -1) out.push(p);
     });
     if (!out.length) { toast(t('logEmptyRefuse')); return; }
@@ -2804,7 +2808,7 @@ function saveTarget(list, note, cb, verifyPkg) {
     // (كان ينفّذ pm list packages فيقفل الواجهة عشر ثوانٍ مع كل ضغطة).
     var added = out.filter(function (p) {
         var b = stripBang(p);
-        return !prev[b] && MANDATORY.indexOf(b) === -1;
+        return !prev[b] && FORCED.indexOf(b) === -1;
     });
     state.target = out.slice();
     render();
@@ -2879,7 +2883,7 @@ function selTargets() {
     var hide = [], show = [];
     rows.forEach(function (r) {
         var p = stripBang(r.pkg);
-        if (MANDATORY.indexOf(p) !== -1) return;
+        if (FORCED.indexOf(p) !== -1) return;
         if (r.hidden && !r.bang) show.push(p);   // مخفي ⇒ يمكن إظهاره
         else hide.push(p);                        // ظاهر أو مستثنى ⇒ يمكن إخفاؤه
     });
@@ -3010,7 +3014,7 @@ function readAutoLog() {
 function addPkg() {
     var v = $('pkgInput').value.trim();
     if (!/^[A-Za-z0-9._]+$/.test(v)) { toast(t('logInvalidPkg')); return; }
-    if (MANDATORY.indexOf(v) !== -1 || state.target.indexOf(v) !== -1) {
+    if (FORCED.indexOf(v) !== -1 || state.target.indexOf(v) !== -1 || state.target.indexOf(v + '!') !== -1) {
         toast(tf('logDup', { a: tok(v) }));
         state.filter = 'hidden';
         var qel = $('q');
@@ -3596,7 +3600,7 @@ function renderKpis() {
     hEl.className = hiddenCount > 60 ? 'warn' : '';
 
     var must = 0;
-    MANDATORY.forEach(function (m) { if (state.target.indexOf(m) !== -1) must++; });
+    MANDATORY.forEach(function (m) { if (state.target.indexOf(m) !== -1 || state.target.indexOf(m + '!') !== -1) must++; });
     var mEl = $('kMust');
     mEl.textContent = must + '/3';
     mEl.className = (must === 3) ? '' : 'bad';

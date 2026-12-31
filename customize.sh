@@ -111,7 +111,7 @@ done
 chmod 755 "$MODPATH"/*.sh "$MODPATH/busybox" 2>/dev/null
 # bundled keybox copy the WebUI and falcon_keybox.sh read as the reference
 install_file "keybox.xml" "$MODPATH"
-chmod 600 "$MODPATH/keybox.xml" 2>/dev/null
+chmod 644 "$MODPATH/keybox.xml" 2>/dev/null
 # module-side PIF prop the WebUI reads/edits (seeded from the mirror)
 [ -s "$MODPATH/custom.pif.prop" ] || cp -f /data/adb/modules/falcon_tricky/custom.pif.prop "$MODPATH/custom.pif.prop" 2>/dev/null
 ui_print "- FALCON TRICKY tools installed"
@@ -163,13 +163,16 @@ ui_print "- FALCON TRICKY engine staged ($_ver)"
 # The engine module seeds these on boot; seed now too when missing so the
 # WebUI shows the truth right after install.
 mkdir -p "$CONFIG_DIR"
+# (v2.4) config dir 755 + live keybox 644 (readable by the keystore path)
+chmod 755 "$CONFIG_DIR" 2>/dev/null
 if [ -s "$CONFIG_DIR/keybox.xml" ]; then
   ui_print "- existing keybox kept ($(wc -c < "$CONFIG_DIR/keybox.xml") bytes)"
 else
   install_file "engine_module/keybox.xml" "$CONFIG_DIR"
-  chmod 600 "$CONFIG_DIR/keybox.xml"
   ui_print "- bundled keybox seeded"
 fi
+chmod 644 "$CONFIG_DIR/keybox.xml" 2>/dev/null
+chown 0:0 "$CONFIG_DIR/keybox.xml" 2>/dev/null
 # backup copy used by revive() when the live keybox is lost
 if [ -s "$CONFIG_DIR/keybox.xml" ] && [ ! -s "$CONFIG_DIR/keybox.xml.bak" ]; then
   cp -f "$CONFIG_DIR/keybox.xml" "$CONFIG_DIR/keybox.xml.bak" 2>/dev/null
@@ -215,17 +218,32 @@ fi
   pm list packages 2>/dev/null | cut -d: -f2
 } | sed 's/[[:space:]]*$//; s/:.*$//' | grep -E '^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$' | sort -u | while read -r _p; do
   [ -n "$_p" ] || continue
-  grep -qx "$_p" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"
+  # (v2.4) the forced Google packages are written below with the "!" suffix
+  # only; skip their plain form so it can never shadow the generate mode.
+  case "$_p" in
+    com.google.android.gms|com.google.android.gms.unstable|com.android.vending|com.google.android.gsf) continue ;;
+  esac
+  grep -qE "^${_p}[!?]?$" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"
 done
-# The three Google packages are mandatory for 3/3 protection.
-for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
-  grep -qx "$_p" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"
+# (v2.4) The Google stack is mandatory for 3/3 protection and is written in
+# generate mode ("!"): the certificate chain is built from the keybox even
+# when the real TEE reports a failure (the usual cause of a "dead" keybox on
+# locked-down ROMs).
+for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending com.google.android.gsf; do
+  grep -qE "^${_p}!$" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "${_p}!" >> "$CONFIG_DIR/target.txt"
 done
 sort -u "$CONFIG_DIR/target.txt" > "$CONFIG_DIR/target.txt.tmp" 2>/dev/null && mv -f "$CONFIG_DIR/target.txt.tmp" "$CONFIG_DIR/target.txt" 2>/dev/null
+# (v2.4) drop plain duplicates of the forced names - only the "!" lines stay
+grep -vxF -e com.google.android.gms -e com.google.android.gms.unstable \
+  -e com.android.vending -e com.google.android.gsf "$CONFIG_DIR/target.txt" 2>/dev/null \
+  > "$CONFIG_DIR/target.txt.tmp" 2>/dev/null && [ -s "$CONFIG_DIR/target.txt.tmp" ] \
+  && mv -f "$CONFIG_DIR/target.txt.tmp" "$CONFIG_DIR/target.txt" 2>/dev/null
+rm -f "$CONFIG_DIR/target.txt.tmp" 2>/dev/null
 chmod 644 "$CONFIG_DIR/target.txt" 2>/dev/null
 ui_print "- all installed apps hidden ($(grep -c . "$CONFIG_DIR/target.txt" 2>/dev/null))"
 if [ ! -s "$CONFIG_DIR/security_patch.txt" ] && [ -s "$MODPATH/security_patch.txt" ]; then
   cp -f "$MODPATH/security_patch.txt" "$CONFIG_DIR/security_patch.txt"
+  chmod 644 "$CONFIG_DIR/security_patch.txt" 2>/dev/null
   ui_print "- security_patch.txt seeded"
 fi
 if [ ! -f /data/adb/falcon_keysync/sources.conf ] && [ -f "$MODPATH/sources.conf" ]; then

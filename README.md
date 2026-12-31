@@ -11,7 +11,7 @@
 
 ## الإصدار
 
-`v2.3` — `versionCode 14`
+`v2.4` — `versionCode 15`
 
 ## الميزات
 
@@ -34,7 +34,7 @@
   - سياسة SELinux موسّعة (`sepolicy.rule`): تسمح لنطاق `keystore` بقراءة `system_file` + `adb_data_file` واتصال socket مع عملية الحقن، ولـ`gmscore_app`/`platform_app` بقراءة ملفات الوحدة — تُطبَّق حيّاً على Magisk في التثبيت والإقلاع والـAction. السياسة الضيّقة السابقة كانت تمنع `keystore2` من قراءة ملفات المحرك على ROMs سامسونج المشدّدة بصمت.
   - تزييف متأخر بعد اكتمال الإقلاع (`boot_props.sh`): يعيد تطبيق `ro.secureboot.lockstate=locked` و`ro.boot.warranty_bit=0` (وقيم vendor) و`ro.boot.fmp_config=1` و`ro.boot.dp_fw_check=1` و`ro.boot.verifiedbootstate=green` و`ro.boot.veritymode=enforcing` — لأن رومات سامسونج تعيد كتابتها بعد `post-fs-data` — مع ضبط الرقعة الأمنية ومسح الخصائص القديمة (`resetprop --compact`).
   - نسخ الكيبوكس النشط إلى كل مسارات المحركات (`kb_mirror.sh`): `/data/adb/store_falcon`، `/data/adb/teesim`، `/data/adb/tricky_store`، `/data/misc/keystore/omk` (مسار سامسونج OMK) مع سياق `system_file` وإزالة `chattr +i`.
-  - إدارة Magisk DenyList (`denylist.sh`): إزالة GMS/Vending من القائمة عند تفعيل Zygisk (وإضافتها عند غيابه) حتى يصل حقن PIF إلى خدمات جوجل.
+  - إدارة Magisk DenyList (`denylist.sh`): إضافة حزم وعمليات جوجل (GMS وكل عملياته، GSF، Play Store) وتطبيقات فحص السلامة إلى القائمة عندما يكون Enforcement مغلقاً فقط — ولا يُلمس مفتاح Enforcement أبداً (v2.4؛ انظر البنود أدناه).
   - تحذير عند تشغيل Zygisk المدمج مع خارجي في آن واحد + حذف `manager.apk` المتبقي من v3.49.
 - **تجديد الكيبوكس المرفق (v2.1)**: الكيبوكس محدّث وصالح حتى **2027-01-08 05:52 UTC** — سلسلة الشهادات تتحقق إلى Google Key Attestation CA1، والمفتاح الخاص يطابق المفتاح العام للشهادة، وغير مُبطل في قائمة الإبطال (CRL). أُزيل النص الدخيل الذي كان بين الشهادتين.
 - **التحقق من بصمة Canary (v2.1)**: البصمة `google/rango_beta/rango:CANARY/ZP11.261120.006/17159518:user/release-keys` هي أحدث بناء Canary على Google Flash Tool (Canary 202612 — بُني 2026-12-15، انتهاء تقديري 2027-01-26) — أُبقيت بلا تغيير.
@@ -48,6 +48,18 @@
   - يُكتب الوصف فور التثبيت (قبل أول إعادة تشغيل — كان المدير يعرض النص الإنجليزي الثابت حتى الإقلاع)، ويُحدَّث عند كل ضغطة Action وكل 20 ثانية من `service.sh` و`engine_module/service.sh`. النص الثابت في `module.prop` صار احتياطياً فقط (سطر عربي قصير).
 - **تنزيل Zygisk Next 1.5.3 تلقائياً (v2.3)**: إذا لم يوجد مضيف Zygisk على KernelSU ورقم UAPI أقل من 7 (KernelSU Next المستقر = 5، وZygisk Next 1.5.4 يرفض التثبيت هناك)، ينزّل المثبّت `Zygisk-Next-1.5.3-880-22a1bf5-release.zip` من إصداره الرسمي إلى `/sdcard/Download` (أو `/data/local/tmp` عند تعذّر الكتابة) ويطبع مساره ورسالة عربية: ثبّته من المدير ثم أعد التشغيل.
 - **تحديث آمن فوق محرك يعمل (v2.3)**: عند تحديث الوحدة والمحرك نشط تُحذف ملفات `falcon_tricky` القديمة قبل النسخ (تجنّب `Text file busy` عند استبدال `libTEESimulator.so` المكتوب في ذاكرة `keystore2` أو `inject`/`supervisor` العاملين).
+- **صلاحيات قراءة الكيبوكس (v2.4)**: مجلد الإعدادات `/data/adb/store_falcon` وكل مسارات الكيبوكس المرآة تصبح `755` والكيبوكس النشط `644` (مالكه `root:root`) — في `post-fs-data.sh` للمحرك، و`revive()`، و`kb_mirror.sh`، والمثبّت، وواجهة WebUI، و`boot_props.sh` — بينما تبقى النسخة الاحتياطية `keybox.xml.bak` خاصة `600`. سابقاً كان المجلد `700` والكيبوكس `600` فيمنع ذلك أي مسار قراءة غير الجذر.
+- **قائمة الحماية `target.txt` (v2.4)**:
+  - حزم جوجل الأساسية تُكتب دائماً بلاحقة `!` (وضع التوليد — تُبنى سلسلة الشهادات من الكيبوكس حتى لو أبلغ الـTEE الحقيقي عن فشل): `com.google.android.gms!` و`com.google.android.gms.unstable!` و`com.android.vending!` و`com.google.android.gsf!`.
+  - تُضاف تطبيقات الدفع/المتاجر المثبتة فقط: Samsung Pay / Samsung Wallet / Galaxy Store / Samsung Checkout / Huawei Wallet / Mi / OnePlus / OPPO / Google Wallet / GPay.
+  - البناء (`target_build.sh`) من `/data/system/packages.list` + `pm` بمهلة 5 ثوانٍ، كتابة ذرية، ولا يستبدل قائمة سليمة بقائمة قصيرة (< 50).
+  - تُحذف التكرارات المجردة لأسماء جوجل تلقائياً، وفحوصات البطاقة وWebUI والخدمة تقبل اللاحقة `!` / `?`.
+  - واجهة WebUI تعيد كتابة الحزم الأربع دائماً بلاحقة `!` (مرة واحدة بلا تكرار) عند أي حفظ للقائمة.
+- **Magisk DenyList (v2.4)**: `denylist.sh` يضيف — عند إغلاق Enforcement فقط — أزواج الحزمة/العملية: `com.google.android.gms` (نفسه + `unstable` + `persistent` + `ui` + `:snet`)، `com.google.android.gsf`، `com.android.vending` (نفسه + `:background`)، `com.google.android.gm`، وثلاثة تطبيقات فحص (`rootchecker`، `integritycheck`، `keyattestation`). لا يضيف الموجود ولا يفعّل Enforcement أبداً، ويعمل من `post-fs-data.sh` ومن `service.sh` بعد `sys.boot_completed`، وعلى KernelSU/APatch يخرج بصمت.
+- **مزامنة الرقعة الأمنية (v2.4)**: `boot_props.sh` يقرأ `SECURITY_PATCH=` من ملف البصمة الفعّال ويكتبه:
+  - في `/data/adb/store_falcon/security_patch.txt` (المسار الصحيح الذي يقرؤه المحرك — كان سابقاً يُكتب في مسار خاطئ) بصيغة `system=` / `vendor=` / `boot=` — فيعيد المحرك تحميله فوراً ويختم به تاريخ التعتيد.
+  - في سطر `*.security_patch=` داخل `custom.pif.prop` (يُستبدل أو يُضاف).
+  - في الخصائص `ro.build.version.security_patch` و`ro.vendor.build.security_patch` و`ro.system.build.version.security_patch` — بنفس تاريخ البصمة حرفياً دون رفعه.
 - إخفاء كل التطبيقات المثبتة تلقائياً عند التثبيت، مع إخفاء أي تطبيق جديد يُثبَّت لاحقاً.
 - إصلاح مسار سامسونج: بناء قائمة الإخفاء من `/data/system/packages.list` + `pm` بمهلة، وضبط خصائص verified boot / warranty تلقائياً.
 - تشخيص تلقائي: عند أي خطأ يُرسل الجهاز تقرير حالته للمطور مباشرة (بدون أي قناة تلجرام).
@@ -63,6 +75,10 @@ module\                 الوحدة الأم falcon_integrity_fix
 ├── pif_deploy.sh       نشر نصف Play Integrity
 ├── zygisk_host.sh      فحص مضيف Zygisk + KernelSU UAPI (v2.2)
 ├── card.sh             كاتب بطاقة الوحدة الحيّة — رئيسية + FALCON TRICKY (v2.3)
+├── target_build.sh     بناء قائمة الحماية target.txt — جوجل بلاحقة ! + OEM (v2.4)
+├── denylist.sh         إضافة حزم جوجل إلى Magisk DenyList بلا لمس Enforcement (v2.4)
+├── boot_props.sh       خصائص متأخرة + مزامنة الرقعة الأمنية مع المحرك (v2.4)
+├── kb_mirror.sh        مرآة الكيبوكس لكل مسارات المحرك بصلاحيات 755/644 (v2.4)
 ├── falcon_keybox.sh, kb_sync.sh, falcon_kbcheck.sh, rkp_fix.sh, …
 └── engine_module\      وحدة FALCON TRICKY falcon_tricky
     ├── webroot\        واجهة WebUI (webui.html + langs + icons)

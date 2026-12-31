@@ -1,37 +1,52 @@
 #!/system/bin/sh
-# FALCON INTEGRITY FIX - Magisk DenyList / Zygisk coexistence (v2.0)
-# Ported from v3.49 post-fs-data.sh. When Zygisk is active, GMS and Vending
-# must NOT be on Magisk's DenyList, otherwise Zygisk cannot inject the PIF
-# module into them and Device Integrity drops to BASIC (common on Samsung
-# Magisk setups where DenyList was populated by an older module). In
-# script-only mode (no Zygisk) they are added instead.
+# FALCON INTEGRITY FIX - Magisk DenyList entries for the Play stack (v2.4)
+#
+# Adds the Google Play stack (every GMS process, GSF, Play Store) and a few
+# integrity-checker apps to Magisk's DenyList so a hider (Shamiko, or the
+# Zygisk Next / ReZygisk denylist) scrubs the module's mounts out of them.
+#
+# Entries only: the "Enforce DenyList" toggle is NEVER touched. With a hider
+# the enforcement stays OFF by design and the list is what the hider reads.
+# Entries are added per process, so the processes that run the integrity /
+# SafetyNet check (unstable, persistent, ui, :snet) are each covered.
+#
+# When enforcement is ON (the classic built-in Magisk Zygisk path) a
+# denylisted process gets no Zygisk modules at all - adding GMS there would
+# strip the Play Integrity spoof from it - so in that one case the list is
+# left exactly as the user set it.
+#
+# Magisk only: KernelSU / APatch keep their hide list in the manager and have
+# no equivalent CLI. Everything fails quietly when there is nothing to drive.
 
 command -v magisk >/dev/null 2>&1 || exit 0
-magisk --denylist status >/dev/null 2>&1 || exit 0
 
-ZYG_OK=0
-for _zd in /data/adb/modules/zygisk_next /data/adb/modules/zygisksu \
-           /data/adb/modules/neozygisk /data/adb/modules/rezygisk \
-           /data/adb/modules/BreZygisk /data/adb/modules/brezygisk; do
-  if [ -f "$_zd/module.prop" ] && [ ! -f "$_zd/disable" ]; then
-    ZYG_OK=1
-    break
-  fi
+# `ls` prints the list regardless of the enforcement toggle; it fails only
+# when the DenyList is unavailable (Zygisk off entirely) - bail quietly then.
+have=$(magisk --denylist ls 2>/dev/null) || exit 0
+
+# Enforcement ON -> leave the list untouched (never flip the toggle).
+if magisk --denylist status >/dev/null 2>&1; then exit 0; fi
+
+# "<package> <process>" per line.
+ENTRIES="com.google.android.gms com.google.android.gms
+com.google.android.gms com.google.android.gms.unstable
+com.google.android.gms com.google.android.gms.persistent
+com.google.android.gms com.google.android.gms.ui
+com.google.android.gms com.google.android.gms:snet
+com.google.android.gsf com.google.android.gsf
+com.android.vending com.android.vending
+com.android.vending com.android.vending:background
+com.google.android.gm com.google.android.gm
+com.anu.developers3k.rootchecker com.anu.developers3k.rootchecker
+gr.nikolasspyr.integritycheck gr.nikolasspyr.integritycheck
+io.github.vvb2060.keyattestation io.github.vvb2060.keyattestation"
+
+printf '%s\n' "$ENTRIES" | while IFS=' ' read -r _pkg _proc; do
+  [ -n "$_pkg" ] || continue
+  # ls prints "<package>|<process>" lines; skip when the exact pair is there.
+  printf '%s\n' "$have" | grep -qxF "$_pkg|$_proc" && continue
+  magisk --denylist add "$_pkg" "$_proc" >/dev/null 2>&1
 done
-[ "$ZYG_OK" = "0" ] && [ -S /dev/socket/zygisk ] && ZYG_OK=1
-if [ "$ZYG_OK" = "0" ]; then
-  case "$(magisk --sqlite "SELECT value FROM settings WHERE key='zygisk'" 2>/dev/null)" in
-    *value=1*) ZYG_OK=1 ;;
-  esac
-fi
 
-if [ "$ZYG_OK" = "1" ]; then
-  magisk --denylist rm com.google.android.gms >/dev/null 2>&1
-  magisk --denylist rm com.google.android.gms.unstable >/dev/null 2>&1
-  magisk --denylist rm com.android.vending >/dev/null 2>&1
-else
-  magisk --denylist add com.google.android.gms >/dev/null 2>&1
-  magisk --denylist add com.google.android.gms.unstable >/dev/null 2>&1
-  magisk --denylist add com.android.vending >/dev/null 2>&1
-fi
+log -t FALCON-TRICKY "[denylist] Play stack entries synced (enforcement left as-is)" 2>/dev/null
 exit 0

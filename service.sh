@@ -21,6 +21,12 @@ fi
 
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
 
+# --- (v2.4) Magisk DenyList: add the Play stack entries after boot --------
+# The DenyList CLI is not reliably available in post-fs-data, so the sync is
+# repeated here once the system is up. Entries only: the "Enforce DenyList"
+# toggle is never touched (see denylist.sh).
+[ -f "$MODDIR/denylist.sh" ] && sh "$MODDIR/denylist.sh" >/dev/null 2>&1
+
 # --- (v2.0) Samsung-tested late-boot fixes (from v3.49) ------------------
 # Re-applies warranty / bootloader / verified-boot props after OEM ROMs
 # overwrite them post-fs-data, applies the live SELinux policy on Magisk,
@@ -141,8 +147,9 @@ fi
     touch "$TARGET_FILE"
     chmod 644 "$TARGET_FILE" 2>/dev/null
   fi
-  for P in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
-    grep -qx "$P" "$TARGET_FILE" 2>/dev/null || echo "$P" >> "$TARGET_FILE"
+  # (v2.4) the Google stack is always present in generate mode ("!")
+  for P in com.google.android.gms com.google.android.gms.unstable com.android.vending com.google.android.gsf; do
+    grep -qE "^${P}!$" "$TARGET_FILE" 2>/dev/null || echo "${P}!" >> "$TARGET_FILE"
   done
 
   KNOWN_PACKAGES_FILE="/data/adb/falcon_known_packages.txt"
@@ -185,8 +192,8 @@ fi
     rm -f "$AUTO_HIDE_FLAG" 2>/dev/null
   fi
   falcon_ensure_google() {
-    for P in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
-      grep -qx "$P" "$TARGET_FILE" 2>/dev/null || echo "$P" >> "$TARGET_FILE"
+    for P in com.google.android.gms com.google.android.gms.unstable com.android.vending com.google.android.gsf; do
+      grep -qE "^${P}!$" "$TARGET_FILE" 2>/dev/null || echo "${P}!" >> "$TARGET_FILE"
     done
   }
 
@@ -197,7 +204,7 @@ fi
     if [ -s "$KNOWN_PACKAGES_FILE" ]; then
       while read -r P; do
         [ -z "$P" ] && continue
-        if ! grep -qx "$P" "$TARGET_FILE" 2>/dev/null; then
+        if ! grep -qE "^${P}[!?]?$" "$TARGET_FILE" 2>/dev/null; then
           echo "$P" >> "$TARGET_FILE"
         fi
       done < "$KNOWN_PACKAGES_FILE"
@@ -207,7 +214,7 @@ fi
     if [ -s "$CURRENT_PACKAGES_FILE" ]; then
       comm -13 "$KNOWN_PACKAGES_FILE" "$CURRENT_PACKAGES_FILE" 2>/dev/null | while read -r P; do
         [ -z "$P" ] && continue
-        if ! grep -qx "$P" "$TARGET_FILE" 2>/dev/null; then
+        if ! grep -qE "^${P}[!?]?$" "$TARGET_FILE" 2>/dev/null; then
           echo "$P" >> "$TARGET_FILE"
           falcon_log_auto "$P"
         fi
@@ -222,7 +229,17 @@ fi
   # never touches *.falcon_merge).
   sort -u "$TARGET_FILE" > "$TARGET_FILE.falcon_merge" 2>/dev/null
   if [ -s "$TARGET_FILE.falcon_merge" ]; then
-    mv -f "$TARGET_FILE.falcon_merge" "$TARGET_FILE"
+    # (v2.4) drop plain duplicates of the forced Google names: only the "!"
+    # (generate mode) lines stay, so the order can never downgrade them.
+    grep -vxF -e com.google.android.gms -e com.google.android.gms.unstable \
+      -e com.android.vending -e com.google.android.gsf "$TARGET_FILE.falcon_merge" 2>/dev/null \
+      > "$TARGET_FILE.falcon_clean" 2>/dev/null
+    if [ -s "$TARGET_FILE.falcon_clean" ]; then
+      mv -f "$TARGET_FILE.falcon_clean" "$TARGET_FILE"
+    else
+      mv -f "$TARGET_FILE.falcon_merge" "$TARGET_FILE"
+    fi
+    rm -f "$TARGET_FILE.falcon_merge" "$TARGET_FILE.falcon_clean" 2>/dev/null
   else
     rm -f "$TARGET_FILE.falcon_merge" 2>/dev/null
   fi
@@ -241,7 +258,7 @@ fi
       NEW_PACKAGES=$(comm -13 "$KNOWN_PACKAGES_FILE" "$CURRENT_PACKAGES_FILE" 2>/dev/null)
       if [ -n "$NEW_PACKAGES" ]; then
         for pkg in $NEW_PACKAGES; do
-          if ! grep -qx "$pkg" "$TARGET_FILE" 2>/dev/null; then
+          if ! grep -qE "^${pkg}[!?]?$" "$TARGET_FILE" 2>/dev/null; then
             echo "$pkg" >> "$TARGET_FILE"
             falcon_log_auto "$pkg"
           fi
@@ -385,7 +402,7 @@ falcon_parse_count() {
     case "$_cnt" in ''|*[!0-9]*) _cnt=0 ;; esac
     [ "$_cnt" -lt 50 ] && _need=1
     for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
-      grep -qx "$_p" "$_tl" 2>/dev/null || _need=1
+      grep -qE "^${_p}!?$" "$_tl" 2>/dev/null || _need=1
     done
     if [ "$_need" = 1 ] && [ -f "$MODDIR/target_build.sh" ]; then
       log -t FALCON-TRICKY "[service] target list unhealthy (n=$_cnt) - rebuilding"

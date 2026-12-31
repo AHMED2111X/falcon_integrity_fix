@@ -25,6 +25,9 @@ fi
 for D in /data/adb/store_falcon /data/adb/teesim /data/adb/tricky_store /data/misc/keystore/omk; do
   [ -d "$D" ] || mkdir -p "$D" 2>/dev/null
   [ -d "$D" ] || continue
+  # (v2.4) the keybox directory must be traversable (755) so the keystore /
+  # checker path can actually open the 644 keybox.xml inside it.
+  chmod 755 "$D" 2>/dev/null
   K="$D/keybox.xml"
   if [ -f "$K" ] && cmp -s "$SRC" "$K" 2>/dev/null; then
     chmod 644 "$K" 2>/dev/null
