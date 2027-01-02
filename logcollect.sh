@@ -172,6 +172,24 @@ REP="$LOGDIR/report_${DEVID}_${STAMP}.txt"
   done
 
   echo ""
+  echo "===== ENGINE / KEYSTORE DETAIL (v2.5) ====="
+  echo "--- process ages (a keystore daemon younger than the engine lost its injection)"
+  ps -A -o PID,ELAPSED,NAME 2>/dev/null | grep -E 'keystore2|TEESimulator|supervisor|daemon' | head -12
+  getprop 2>/dev/null | grep -E '^\[(init\.svc\.keystore2|ro\.hardware\.keystore[^]]*|ro\.boot\.vbmeta\.digest)\]'
+  echo "--- keybox sanity (metadata only)"
+  echo "looks-like: $(head -c 4096 "$CONFIG_DIR/keybox.xml" 2>/dev/null | grep -q Keybox && echo yes || echo NO)  certs: $(grep -o '<Certificate' "$CONFIG_DIR/keybox.xml" 2>/dev/null | wc -l | tr -d ' ')  privkeys: $(grep -o '<PrivateKey' "$CONFIG_DIR/keybox.xml" 2>/dev/null | wc -l | tr -d ' ')"
+  echo "extra keyboxes: $(ls "$CONFIG_DIR"/*.xml 2>/dev/null | sed 's|.*/||' | grep -v '^keybox\.xml$' | tr '\n' ' ' | grep . || echo none)"
+  echo "--- target shape"
+  echo "forced(!): $(grep -c '!$' "$TGT" 2>/dev/null)  patch(?): $(grep -c '?$' "$TGT" 2>/dev/null)  sections: $(grep -c '^\[' "$TGT" 2>/dev/null)"
+  echo "--- security patch"
+  echo "security_patch.txt: $(cat "$CONFIG_DIR/security_patch.txt" 2>/dev/null | tr '\n' ' ')"
+  getprop 2>/dev/null | grep -E '^\[(ro\.build\.version\.security_patch|ro\.vendor\.build\.security_patch|ro\.system\.build\.version\.security_patch)\]' | head -3
+  echo "--- log tags"
+  echo "ROOT3RB=$(getprop persist.log.tag.ROOT3RB 2>/dev/null) FALCON-TRICKY=$(getprop persist.log.tag.FALCON-TRICKY 2>/dev/null)"
+  echo "--- SELinux denials around keystore / keybox (empty = good)"
+  dmesg 2>/dev/null | grep -E 'avc: *denied' | grep -E 'keystore|falcon_tricky|store_falcon|adb_data_file|teesim' | tail -6
+
+  echo ""
   echo "===== MODULES ====="
   ls /data/adb/modules 2>/dev/null
 

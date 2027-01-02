@@ -94,7 +94,30 @@ if [ -n "$_novo_patch" ]; then
   _cfg=/data/adb/store_falcon
   mkdir -p "$_cfg" 2>/dev/null
   chmod 755 "$_cfg" 2>/dev/null
-  printf 'system=%s\nvendor=%s\nboot=%s\n' "$_novo_patch" "$_novo_patch" "$_novo_patch" \
+  # (v2.5) optional per-partition overrides: /data/adb/store_falcon/patch.conf
+  #   system=YYYY-MM-DD
+  #   vendor=YYYY-MM-DD
+  #   boot=YYYY-MM-DD
+  # any line left out keeps the fingerprint's own SECURITY_PATCH; a missing or
+  # invalid file = all three take the fingerprint date (the old behaviour).
+  _p_sys="$_novo_patch"; _p_ven="$_novo_patch"; _p_boot="$_novo_patch"
+  if [ -s "$_cfg/patch.conf" ]; then
+    while IFS='=' read -r _pk _pv; do
+      _pk=$(printf '%s' "$_pk" | tr -d ' \t\r')
+      _pv=$(printf '%s' "$_pv" | tr -d ' \t\r')
+      case "$_pk" in system|vendor|boot) ;; *) continue ;; esac
+      case "$_pv" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) continue ;; esac
+      _pm=${_pv#????-}; _pm=${_pm%-*}; _pd=${_pv##*-}
+      case "$_pm" in 01|02|03|04|05|06|07|08|09|10|11|12) ;; *) continue ;; esac
+      case "$_pd" in 0[1-9]|1[0-9]|2[0-9]|3[01]) ;; *) continue ;; esac
+      case "$_pk" in
+        system) _p_sys="$_pv" ;;
+        vendor) _p_ven="$_pv" ;;
+        boot)   _p_boot="$_pv" ;;
+      esac
+    done < "$_cfg/patch.conf"
+  fi
+  printf 'system=%s\nvendor=%s\nboot=%s\n' "$_p_sys" "$_p_ven" "$_p_boot" \
     > "$_cfg/security_patch.txt" 2>/dev/null
   chmod 644 "$_cfg/security_patch.txt" 2>/dev/null
   chown 0:0 "$_cfg/security_patch.txt" 2>/dev/null
@@ -102,14 +125,14 @@ if [ -n "$_novo_patch" ]; then
   for _pf in "$MODDIR/custom.pif.prop" /data/adb/modules/falcon_tricky/custom.pif.prop; do
     [ -f "$_pf" ] || continue
     if grep -qE '^#?\*\.security_patch=' "$_pf" 2>/dev/null; then
-      sed -i "s|^[#]\?\*\.security_patch=.*|*.security_patch=$_novo_patch|" "$_pf" 2>/dev/null
+      sed -i "s|^[#]\?\*\.security_patch=.*|*.security_patch=$_p_sys|" "$_pf" 2>/dev/null
     else
-      printf '*.security_patch=%s\n' "$_novo_patch" >> "$_pf" 2>/dev/null
+      printf '*.security_patch=%s\n' "$_p_sys" >> "$_pf" 2>/dev/null
     fi
   done
-  set_prop_if_diff ro.build.version.security_patch "$_novo_patch"
-  set_prop_if_diff ro.vendor.build.security_patch "$_novo_patch"
-  set_prop_if_diff ro.system.build.version.security_patch "$_novo_patch"
+  set_prop_if_diff ro.build.version.security_patch "$_p_sys"
+  set_prop_if_diff ro.vendor.build.security_patch "$_p_ven"
+  set_prop_if_diff ro.system.build.version.security_patch "$_p_sys"
 fi
 
 # --- 5) Compact the property space (drop stale overwritten values) ------

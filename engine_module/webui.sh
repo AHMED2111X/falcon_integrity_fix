@@ -50,6 +50,8 @@ status() {
 
   kv ZYGISK "$(sed -n 's/^version=//p' /data/adb/modules/zygisksu/module.prop 2>/dev/null | head -1)"
   kv TARGETS "$(grep -c . "$CONFIG_DIR/target.txt" 2>/dev/null || echo 0)"
+  # (v2.5) extra per-app keybox files in the config root (for [file.xml] sections)
+  kv KEYBOXES "$(ls "$CONFIG_DIR"/*.xml 2>/dev/null | sed 's|.*/||' | grep -v '^keybox\.xml$' | tr '\n' ' ' | sed 's/ *$//')"
   _g=0
   for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending; do
     grep -qE "^${_p}!?$" "$CONFIG_DIR/target.txt" 2>/dev/null && _g=$((_g + 1))
@@ -90,6 +92,18 @@ import_keybox() {
   kv KEYBOX imported
 }
 
+# (v2.5) normalize target.txt through the main module's target_norm.sh:
+# keeps the forced four ("!"), per-app suffixes (! / ?) and [keybox.xml]
+# sections consistent after anything appended a line to the file.
+norm_target() {
+  for _n in /data/adb/modules/falcon_integrity_fix/target_norm.sh \
+            /data/adb/modules_update/falcon_integrity_fix/target_norm.sh \
+            "$MODDIR/../falcon_integrity_fix/target_norm.sh"; do
+    [ -f "$_n" ] && { sh "$_n" "$CONFIG_DIR/target.txt" "$@" >/dev/null 2>&1; return 0; }
+  done
+  return 1
+}
+
 import_target() {
   _src="$2"
   [ -f "$_src" ] || { kv ERROR "file not found"; return 1; }
@@ -98,6 +112,7 @@ import_target() {
   cp -f "$CONFIG_DIR/target.txt" "$CONFIG_DIR/target.txt.bak" 2>/dev/null
   cp -f "$_src" "$CONFIG_DIR/target.txt"
   chmod 644 "$CONFIG_DIR/target.txt" 2>/dev/null
+  norm_target
   kv TARGETS "$(grep -c . "$CONFIG_DIR/target.txt")"
 }
 
@@ -111,7 +126,14 @@ target_add() {
   case "$_pkg" in
     com.google.android.gms|com.google.android.gms.unstable|com.android.vending|com.google.android.gsf) _line="${_pkg}!" ;;
   esac
-  grep -qE "^${_pkg}[!?]?$" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_line" >> "$CONFIG_DIR/target.txt"
+  # (v2.5) add through target_norm.sh: the line lands in the DEFAULT section
+  # (a plain append would end up after a [keybox.xml] section). Falls back to
+  # an append only when the normalizer script is missing.
+  if grep -qE "^${_pkg}[!?]?$" "$CONFIG_DIR/target.txt" 2>/dev/null; then
+    norm_target || true
+  else
+    norm_target "$_line" || echo "$_line" >> "$CONFIG_DIR/target.txt"
+  fi
   chmod 644 "$CONFIG_DIR/target.txt" 2>/dev/null
   kv TARGETS "$(grep -c . "$CONFIG_DIR/target.txt")"
 }

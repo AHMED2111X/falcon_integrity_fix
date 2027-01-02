@@ -67,10 +67,10 @@ chmod 755 "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.s
 
 # --- v1.4 helpers: target builder, Samsung gate, self-reporting diagnostics
 # --- v1.7 helpers: conflict scan, logcat/trace cleanup
-for f in target_build.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh boot_props.sh kb_mirror.sh denylist.sh zygisk_host.sh card.sh; do
+for f in target_build.sh target_norm.sh samsung.sh logcollect.sh report_topic.txt conflict_scan.sh logcat_cleanup.sh boot_props.sh kb_mirror.sh denylist.sh zygisk_host.sh card.sh rom_spoof_block.sh; do
   install_file "$f" "$MODPATH" 2>/dev/null
 done
-chmod 755 "$MODPATH/target_build.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" "$MODPATH/boot_props.sh" "$MODPATH/kb_mirror.sh" "$MODPATH/denylist.sh" "$MODPATH/zygisk_host.sh" "$MODPATH/card.sh" 2>/dev/null
+chmod 755 "$MODPATH/target_build.sh" "$MODPATH/target_norm.sh" "$MODPATH/samsung.sh" "$MODPATH/logcollect.sh" "$MODPATH/conflict_scan.sh" "$MODPATH/logcat_cleanup.sh" "$MODPATH/boot_props.sh" "$MODPATH/kb_mirror.sh" "$MODPATH/denylist.sh" "$MODPATH/zygisk_host.sh" "$MODPATH/card.sh" "$MODPATH/rom_spoof_block.sh" 2>/dev/null
 chmod 600 "$MODPATH/report_topic.txt" 2>/dev/null
 
 # --- Play Integrity spoof half (PlayIntegrityFork) ---------------------
@@ -223,7 +223,7 @@ fi
   case "$_p" in
     com.google.android.gms|com.google.android.gms.unstable|com.android.vending|com.google.android.gsf) continue ;;
   esac
-  grep -qE "^${_p}[!?]?$" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target.txt"
+  grep -qE "^${_p}[!?]?$" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "$_p" >> "$CONFIG_DIR/target_new.tmp"
 done
 # (v2.4) The Google stack is mandatory for 3/3 protection and is written in
 # generate mode ("!"): the certificate chain is built from the keybox even
@@ -232,13 +232,15 @@ done
 for _p in com.google.android.gms com.google.android.gms.unstable com.android.vending com.google.android.gsf; do
   grep -qE "^${_p}!$" "$CONFIG_DIR/target.txt" 2>/dev/null || echo "${_p}!" >> "$CONFIG_DIR/target.txt"
 done
-sort -u "$CONFIG_DIR/target.txt" > "$CONFIG_DIR/target.txt.tmp" 2>/dev/null && mv -f "$CONFIG_DIR/target.txt.tmp" "$CONFIG_DIR/target.txt" 2>/dev/null
-# (v2.4) drop plain duplicates of the forced names - only the "!" lines stay
-grep -vxF -e com.google.android.gms -e com.google.android.gms.unstable \
-  -e com.android.vending -e com.google.android.gsf "$CONFIG_DIR/target.txt" 2>/dev/null \
-  > "$CONFIG_DIR/target.txt.tmp" 2>/dev/null && [ -s "$CONFIG_DIR/target.txt.tmp" ] \
-  && mv -f "$CONFIG_DIR/target.txt.tmp" "$CONFIG_DIR/target.txt" 2>/dev/null
-rm -f "$CONFIG_DIR/target.txt.tmp" 2>/dev/null
+# (v2.5) normalize: forced four first (always "!"), dedupe, keep the per-app
+# suffix (! / ?) and the [keybox.xml] sections a user may have set in the WebUI.
+# The packages collected above are handed to target_norm.sh as arguments so
+# they land in the DEFAULT section - a plain append would end up after a
+# [keybox.xml] section and silently assign them to that keybox.
+if [ -f "$MODPATH/target_norm.sh" ]; then
+  sh "$MODPATH/target_norm.sh" "$CONFIG_DIR/target.txt" $(cat "$CONFIG_DIR/target_new.tmp" 2>/dev/null) >/dev/null 2>&1
+fi
+rm -f "$CONFIG_DIR/target_new.tmp" 2>/dev/null
 chmod 644 "$CONFIG_DIR/target.txt" 2>/dev/null
 ui_print "- all installed apps hidden ($(grep -c . "$CONFIG_DIR/target.txt" 2>/dev/null))"
 if [ ! -s "$CONFIG_DIR/security_patch.txt" ] && [ -s "$MODPATH/security_patch.txt" ]; then

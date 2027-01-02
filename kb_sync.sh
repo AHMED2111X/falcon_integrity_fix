@@ -140,21 +140,40 @@ pick_od() {
 }
 
 # --- تنزيل: curl ثم busybox wget ثم wget النظامي ---
+# (v2.5) يتذكّر آخر أداة نجحت (/data/adb/falcon_keysync/.dl_engine) ويجرّبها أولاً
+# في المرات القادمة — يوفّر ثواني فشل على الأجهزة التي يتعلّق فيها wget.
+_dl_try() {
+    case "$1" in
+        curl)
+            command -v curl >/dev/null 2>&1 || return 1
+            curl -k -L -sS --connect-timeout 12 -m 60 -o "$3" "$2" 2>/dev/null ;;
+        bbusybox)
+            [ -n "$BUSYBOX" ] || return 1
+            "$BUSYBOX" wget -q -T 60 --no-check-certificate -O "$3" "$2" 2>/dev/null ;;
+        wget)
+            command -v wget >/dev/null 2>&1 || return 1
+            wget -q --no-check-certificate -O "$3" "$2" 2>/dev/null || wget -q -O "$3" "$2" 2>/dev/null ;;
+        *) return 1 ;;
+    esac
+    [ -s "$3" ]
+}
 dl() {
-    local tmp="$2.tmp"
-    rm -f "$tmp" 2>/dev/null
-    if command -v curl >/dev/null 2>&1; then
-        curl -k -L -sS --connect-timeout 12 -m 60 -o "$tmp" "$1" 2>/dev/null
-        if [ -s "$tmp" ]; then mv -f "$tmp" "$2" 2>/dev/null; return 0; fi
-    fi
-    if [ -n "$BUSYBOX" ]; then
-        "$BUSYBOX" wget -q -T 60 --no-check-certificate -O "$tmp" "$1" 2>/dev/null
-        if [ -s "$tmp" ]; then mv -f "$tmp" "$2" 2>/dev/null; return 0; fi
-    fi
-    if command -v wget >/dev/null 2>&1; then
-        wget -q --no-check-certificate -O "$tmp" "$1" 2>/dev/null || wget -q -O "$tmp" "$1" 2>/dev/null
-        if [ -s "$tmp" ]; then mv -f "$tmp" "$2" 2>/dev/null; return 0; fi
-    fi
+    local tmp="$2.tmp" cache="/data/adb/falcon_keysync/.dl_engine" pref="" e="" order=""
+    [ -f "$cache" ] && pref=$(cat "$cache" 2>/dev/null | tr -d ' \t\r\n')
+    case "$pref" in curl|bbusybox|wget) order="$pref" ;; esac
+    for e in curl bbusybox wget; do
+        case " $order " in *" $e "*) ;; *) order="$order $e" ;; esac
+    done
+    for e in $order; do
+        rm -f "$tmp" 2>/dev/null
+        if _dl_try "$e" "$1" "$tmp"; then
+            mv -f "$tmp" "$2" 2>/dev/null
+            mkdir -p "${cache%/*}" 2>/dev/null
+            printf '%s\n' "$e" > "$cache" 2>/dev/null
+            chmod 600 "$cache" 2>/dev/null
+            return 0
+        fi
+    done
     rm -f "$tmp" 2>/dev/null
     return 1
 }

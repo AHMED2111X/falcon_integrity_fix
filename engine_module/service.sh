@@ -113,6 +113,40 @@ revive() {
   fi
 }
 
+# --- (v2.5) resolve ro.boot.vbmeta.digest BEFORE the engine starts ---------
+# The engine harvests the verified boot hash when it starts; a digest still
+# reading 0000... (unlocked bootloader) at that moment would be cached as the
+# attestation's verifiedBootHash for the whole boot. Same priority order as
+# the late resolver in the main module's service.sh:
+#   1. a valid non-zero value the bootloader already reports -> keep it
+#   2. our cached value (/data/adb/falcon_vbmeta_digest)
+#   3. sha256 of the first 64 KiB of the vbmeta partition (deterministic)
+_vb_early() {
+  _vb_ok() {
+    case "$1" in ''|*[!0-9a-fA-F]*) return 1 ;; esac
+    [ "${#1}" -eq 64 ] || return 1
+    case "$1" in *[!0]*) return 0 ;; *) return 1 ;; esac
+  }
+  _vb_cur=$(getprop ro.boot.vbmeta.digest 2>/dev/null | tr 'A-F' 'a-f' | tr -d ' \t\r\n')
+  _vb_ok "$_vb_cur" && return 0
+  _vb_h=$(cat /data/adb/falcon_vbmeta_digest 2>/dev/null | tr 'A-F' 'a-f' | tr -d ' \t\r\n')
+  if ! _vb_ok "$_vb_h"; then
+    _vb_h=""
+    for _vb_p in /dev/block/by-name/vbmeta /dev/block/by-name/vbmeta_a /dev/block/by-name/vbmeta_b /dev/block/bootdevice/by-name/vbmeta; do
+      if [ -e "$_vb_p" ]; then
+        _vb_h=$(dd if="$_vb_p" bs=4096 count=16 2>/dev/null | sha256sum 2>/dev/null | cut -d' ' -f1 | tr -d ' \t\r\n')
+        break
+      fi
+    done
+  fi
+  if _vb_ok "$_vb_h"; then
+    printf '%s\n' "$_vb_h" > /data/adb/falcon_vbmeta_digest 2>/dev/null
+    resetprop -n ro.boot.vbmeta.digest "$_vb_h" 2>/dev/null
+    log -t FALCON-TRICKY "[engine] vbmeta digest resolved before start: $(printf '%s' "$_vb_h" | cut -c1-16)..."
+  fi
+}
+command -v resetprop >/dev/null 2>&1 && _vb_early
+
 engine_start
 
 # Append the restart reason and the recent engine logcat to the daemon log,
@@ -149,8 +183,19 @@ report_async() {
 DEATHS=0
 INJ_MISS=0
 INJ_FAILS=0
+_spf_cyc=0
 while true; do
   sleep 120
+  # (v2.5) every 30 cycles (~1 h) re-assert the STRONG spoof flags on the PIF
+  # prop files: an updater / fetcher that rewrites them (migrate.sh writes
+  # spoofProvider=1 / spoofVendingFinger=0) would silently weaken the verdict.
+  # pif_deploy.sh ensure never kills GMS, so this is invisible to the user.
+  _spf_cyc=$((_spf_cyc + 1))
+  if [ $((_spf_cyc % 30)) -eq 0 ]; then
+    for _pd in /data/adb/modules/falcon_integrity_fix/pif_deploy.sh /data/adb/modules_update/falcon_integrity_fix/pif_deploy.sh; do
+      if [ -f "$_pd" ]; then sh "$_pd" ensure >/dev/null 2>&1; break; fi
+    done
+  fi
   if ! attest_alive 2>/dev/null; then
     DEATHS=$((DEATHS + 1))
     log -t FALCON-TRICKY "attestation engine died (x$DEATHS) - restarting engine"

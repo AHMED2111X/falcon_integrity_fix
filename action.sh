@@ -13,6 +13,21 @@ MODDIR="${0%/*}"
 CONFIG_DIR=/data/adb/store_falcon
 PIFD=/data/adb/modules/falcon_tricky
 
+# (v2.5) run under busybox ash: newer Magisk Alpha starts action.sh with
+# mksh/toybox sh. Probe first (in mksh a bare `set +o standalone` is a fatal
+# special-builtin error); AS_ASH marks the hop so it happens only once.
+if [ -z "$AS_ASH" ]; then
+  for _bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox \
+             /data/adb/modules/busybox-ndk/system/*/busybox "$MODDIR/busybox"; do
+    if [ -x "$_bb" ]; then
+      export AS_ASH=1
+      exec "$_bb" sh "$MODDIR/action.sh" "$@"
+    fi
+  done
+fi
+(set +o standalone) 2>/dev/null && set +o standalone
+unset ASH_STANDALONE
+
 # (v2.0) Samsung-tested live SELinux policy + keybox mirror (from v3.49)
 if [ -f "$MODDIR/sepolicy.rule" ] && command -v magisk >/dev/null 2>&1; then
   magisk policy --live --file "$MODDIR/sepolicy.rule" 2>/dev/null || true

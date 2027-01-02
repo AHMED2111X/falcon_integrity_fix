@@ -74,6 +74,12 @@ if [ -n "$RESETPROP" ]; then
     resetprop_if_diff ro.secure 1
 fi
 
+# --- ROM spoof engines (v2.5) -----------------------------------------
+# Disable custom-ROM pixel-prop / pihook / entryhook spoofers before GMS
+# starts (only acts when one is detected). Opt out: touch
+# /data/adb/falcon/rom_spoof_block_off
+[ -f "$MODPATH/rom_spoof_block.sh" ] && sh "$MODPATH/rom_spoof_block.sh" >/dev/null 2>&1
+
 # --- Samsung boot hardening (v1.4) ------------------------------------
 # Samsung only: normalises verified-boot / warranty props and rebuilds the
 # target list from packages.list before system_server starts.

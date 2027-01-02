@@ -73,6 +73,18 @@ until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
       printf '%s\n' "$_vb_h" > /data/adb/falcon_vbmeta_digest 2>/dev/null
       resetprop -n ro.boot.vbmeta.digest "$_vb_h" 2>/dev/null
       log -t FALCON-TRICKY "[service] vbmeta digest resolved: $(printf '%s' "$_vb_h" | cut -c1-16)..."
+      # (v2.5) The engine harvests the verified boot hash when it starts: if it
+      # came up before this resolved, its cached boot_hash.bin still holds the
+      # old (all-zero) value. Drop the cache and stop the engine; the FALCON
+      # TRICKY watchdog restarts it within 120 s and it re-harvests the digest
+      # that is now in the property.
+      if [ -f /data/adb/store_falcon/boot_hash.bin ] || [ -f /data/adb/falcon_tricky/boot_hash.bin ]; then
+        rm -f /data/adb/store_falcon/boot_hash.bin /data/adb/falcon_tricky/boot_hash.bin 2>/dev/null
+        for _proc in TEESimulator supervisor daemon; do
+          for _pid in $(pidof "$_proc" 2>/dev/null); do kill -9 "$_pid" 2>/dev/null; done
+        done
+        log -t FALCON-TRICKY "[service] engine restarted to pick up the vbmeta digest"
+      fi
     fi
   fi
 } &
@@ -192,9 +204,15 @@ fi
     rm -f "$AUTO_HIDE_FLAG" 2>/dev/null
   fi
   falcon_ensure_google() {
+    _ega=0
     for P in com.google.android.gms com.google.android.gms.unstable com.android.vending com.google.android.gsf; do
-      grep -qE "^${P}!$" "$TARGET_FILE" 2>/dev/null || echo "${P}!" >> "$TARGET_FILE"
+      grep -qE "^${P}!$" "$TARGET_FILE" 2>/dev/null || { echo "${P}!" >> "$TARGET_FILE"; _ega=1; }
     done
+    # (v2.5) re-seat anything appended at the end (it could land after a
+    # [keybox.xml] section) and drop plain duplicates of the forced four.
+    if [ "$_ega" = 1 ] && [ -f "$MODDIR/target_norm.sh" ]; then
+      sh "$MODDIR/target_norm.sh" "$TARGET_FILE" >/dev/null 2>&1
+    fi
   }
 
   # First boot after install: remember the installed set and hide it all,
@@ -205,7 +223,7 @@ fi
       while read -r P; do
         [ -z "$P" ] && continue
         if ! grep -qE "^${P}[!?]?$" "$TARGET_FILE" 2>/dev/null; then
-          echo "$P" >> "$TARGET_FILE"
+          echo "$P" >> "$TARGET_FILE.newadds"
         fi
       done < "$KNOWN_PACKAGES_FILE"
     fi
@@ -215,7 +233,7 @@ fi
       comm -13 "$KNOWN_PACKAGES_FILE" "$CURRENT_PACKAGES_FILE" 2>/dev/null | while read -r P; do
         [ -z "$P" ] && continue
         if ! grep -qE "^${P}[!?]?$" "$TARGET_FILE" 2>/dev/null; then
-          echo "$P" >> "$TARGET_FILE"
+          echo "$P" >> "$TARGET_FILE.newadds"
           falcon_log_auto "$P"
         fi
       done
@@ -225,50 +243,59 @@ fi
   fi
   falcon_ensure_google
 
-  # Merge duplicates into a module-private temp file (TrickyStore cleanup
-  # never touches *.falcon_merge).
-  sort -u "$TARGET_FILE" > "$TARGET_FILE.falcon_merge" 2>/dev/null
-  if [ -s "$TARGET_FILE.falcon_merge" ]; then
-    # (v2.4) drop plain duplicates of the forced Google names: only the "!"
-    # (generate mode) lines stay, so the order can never downgrade them.
-    grep -vxF -e com.google.android.gms -e com.google.android.gms.unstable \
-      -e com.android.vending -e com.google.android.gsf "$TARGET_FILE.falcon_merge" 2>/dev/null \
-      > "$TARGET_FILE.falcon_clean" 2>/dev/null
-    if [ -s "$TARGET_FILE.falcon_clean" ]; then
-      mv -f "$TARGET_FILE.falcon_clean" "$TARGET_FILE"
-    else
-      mv -f "$TARGET_FILE.falcon_merge" "$TARGET_FILE"
-    fi
-    rm -f "$TARGET_FILE.falcon_merge" "$TARGET_FILE.falcon_clean" 2>/dev/null
-  else
-    rm -f "$TARGET_FILE.falcon_merge" 2>/dev/null
+  # (v2.5) Normalize through target_norm.sh: forced four first (always "!"),
+  # dedupe, keep the per-app suffixes (! / ?) and the [keybox.xml] sections a
+  # user may have set in the WebUI. The packages collected above go through
+  # the normalizer as arguments so they land in the DEFAULT section - a plain
+  # append would end up after a [keybox.xml] section and silently assign them
+  # to that keybox. A plain duplicate of a forced name can never shadow the
+  # generate line.
+  if [ -f "$MODDIR/target_norm.sh" ]; then
+    sh "$MODDIR/target_norm.sh" "$TARGET_FILE" $(cat "$TARGET_FILE.newadds" 2>/dev/null) >/dev/null 2>&1
   fi
+  rm -f "$TARGET_FILE.newadds" "$TARGET_FILE.falcon_merge" "$TARGET_FILE.falcon_clean" 2>/dev/null
   chmod 644 "$TARGET_FILE" 2>/dev/null
 
-  # Keep watching for newly installed apps.
+  # Keep watching for newly installed apps. (v2.5) the 10 s tick only lists
+  # packages when /data/system/packages.list actually changed (mtime:size), so
+  # an idle device does no package work at all. Without `stat` it falls back
+  # to listing every tick (the old behaviour).
+  _pkgst=""
   while true; do
     sleep 10
     rm -f /data/adb/store_falcon/target.txt.bak 2>/dev/null
     rm -f /data/adb/store_falcon/*.falcon_merge 2>/dev/null
-    falcon_list_packages > "$CURRENT_PACKAGES_FILE" 2>/dev/null
-    if [ ! -s "$KNOWN_PACKAGES_FILE" ] && [ -s "$CURRENT_PACKAGES_FILE" ]; then
-      cp -f "$CURRENT_PACKAGES_FILE" "$KNOWN_PACKAGES_FILE" 2>/dev/null
-    fi
-    if [ -s "$CURRENT_PACKAGES_FILE" ]; then
-      NEW_PACKAGES=$(comm -13 "$KNOWN_PACKAGES_FILE" "$CURRENT_PACKAGES_FILE" 2>/dev/null)
-      if [ -n "$NEW_PACKAGES" ]; then
-        for pkg in $NEW_PACKAGES; do
-          if ! grep -qE "^${pkg}[!?]?$" "$TARGET_FILE" 2>/dev/null; then
-            echo "$pkg" >> "$TARGET_FILE"
-            falcon_log_auto "$pkg"
-          fi
-        done
-        chmod 644 "$TARGET_FILE" 2>/dev/null
+    _curst=$(stat -c '%Y:%s' /data/system/packages.list 2>/dev/null)
+    if [ -z "$_curst" ] || [ "$_curst" != "$_pkgst" ] || [ ! -s "$KNOWN_PACKAGES_FILE" ]; then
+      _pkgst="$_curst"
+      falcon_list_packages > "$CURRENT_PACKAGES_FILE" 2>/dev/null
+      if [ ! -s "$KNOWN_PACKAGES_FILE" ] && [ -s "$CURRENT_PACKAGES_FILE" ]; then
+        cp -f "$CURRENT_PACKAGES_FILE" "$KNOWN_PACKAGES_FILE" 2>/dev/null
       fi
-      cp -f "$CURRENT_PACKAGES_FILE" "$KNOWN_PACKAGES_FILE" 2>/dev/null
+      if [ -s "$CURRENT_PACKAGES_FILE" ]; then
+        NEW_PACKAGES=$(comm -13 "$KNOWN_PACKAGES_FILE" "$CURRENT_PACKAGES_FILE" 2>/dev/null)
+        if [ -n "$NEW_PACKAGES" ]; then
+          _tadded=0
+          _newadd=""
+          for pkg in $NEW_PACKAGES; do
+            if ! grep -qE "^${pkg}[!?]?$" "$TARGET_FILE" 2>/dev/null; then
+              _newadd="$_newadd $pkg"
+              falcon_log_auto "$pkg"
+              _tadded=1
+            fi
+          done
+          # (v2.5) add through target_norm.sh: the lines land in the DEFAULT
+          # section (before any [keybox.xml] section), never inside one.
+          if [ "$_tadded" = 1 ] && [ -f "$MODDIR/target_norm.sh" ]; then
+            sh "$MODDIR/target_norm.sh" "$TARGET_FILE" $_newadd >/dev/null 2>&1
+          fi
+          chmod 644 "$TARGET_FILE" 2>/dev/null
+        fi
+        cp -f "$CURRENT_PACKAGES_FILE" "$KNOWN_PACKAGES_FILE" 2>/dev/null
+      fi
+      rm -f "$CURRENT_PACKAGES_FILE" 2>/dev/null
     fi
     falcon_ensure_google
-    rm -f "$CURRENT_PACKAGES_FILE" 2>/dev/null
   done
 ) &
 

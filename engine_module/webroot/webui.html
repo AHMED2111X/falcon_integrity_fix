@@ -451,6 +451,7 @@
     <div class="hint" id="cfgStatus"></div>
     <div class="row">
         <button id="btnKeyboxImport" class="amber" data-i18n="btnKeyboxImport"></button>
+<button id="btnKbExtra" class="amber" data-i18n="btnKbExtra"></button>
         <button id="btnCrlCheck" class="amber" data-i18n="btnCrlCheck"></button>
         <button id="btnGwipe" class="danger" data-i18n="btnGwipe"></button>
         <button id="btnDiag" class="ghost" data-i18n="btnDiag"></button>
@@ -755,6 +756,7 @@ var I18N = {
         logBridgeName: '🔌 الجسر: وضع KsuWebUI / MMRL (اسم دالة عامة)',
         logBridgeFn: '🔌 الجسر: وضع KernelSU (دالة مباشرة)',
         btnKeyboxImport: '📥 استيراد كيبوكس',
+        btnKbExtra: '➕ كيبوكس إضافي',
         btnCrlCheck: '🩺 فحص الإبطال (CRL)',
         btnGwipe: '💣 مسح شامل لجوجل (الخيار الأخير)',
         gwipeConfirm: '⚠️ المسح الشامل لجوجل:\n\n• يمسح بيانات متجر Play + خدمات جوجل + إطار الخدمات.\n• ⛔ سيتم تسجيل خروجك من حسابات جوجل (ستحتاج إضافتها من جديد).\n• لا تُمس صورك وملفاتك وتطبيقاتك.\n• يُعاد تشغيل الجهاز تلقائياً بعد المسح.\n\nهل أنت متأكد؟',
@@ -794,6 +796,16 @@ var I18N = {
         btnStop: '⏹️',
         tagMust: 'إلزامي',
         tagBang: 'مستثنى !',
+        tagHack: 'اختراق ?',
+        logModeGen: 'توليد !',
+        logModeHack: 'اختراق ?',
+        logModeAuto: 'تلقائي',
+        mdModeTitle: 'وضع التوقيع: تلقائي / توليد ! / اختراق ?',
+        mdKbTitle: 'كيبوكس التطبيق',
+        logNoExtraKb: 'لا يوجد كيبوكس إضافي — استورد واحداً أولاً',
+        logExtraImported: 'تم استيراد كيبوكس إضافي: {a}',
+        logExtraNone: 'لا يوجد كيبوكس إضافي جديد للاستيراد',
+        logExtraFail: 'فشل استيراد الكيبوكس الإضافي',
         tagUser: 'مستخدم',
         tagSys: 'نظام',
         tagGone: 'غير مثبّت',
@@ -1007,6 +1019,7 @@ var I18N = {
         logBridgeName: '🔌 Bridge: KsuWebUI / MMRL mode (global function name)',
         logBridgeFn: '🔌 Bridge: KernelSU mode (direct function)',
         btnKeyboxImport: '📥 Import keybox',
+        btnKbExtra: '➕ Extra keybox',
         btnCrlCheck: '🩺 Revocation check (CRL)',
         btnGwipe: '💣 Full Google wipe (last resort)',
         gwipeConfirm: '⚠️ Full Google wipe:\n\n• Clears Play Store + Google Play services + Services Framework data.\n• ⛔ You WILL be signed out of Google accounts (you must re-add them).\n• Your photos and apps are untouched.\n• The device reboots automatically after.\n\nAre you sure?',
@@ -1046,6 +1059,16 @@ var I18N = {
         btnStop: '⏹️',
         tagMust: 'Required',
         tagBang: 'Excluded !',
+        tagHack: 'Patch ?',
+        logModeGen: 'Generate !',
+        logModeHack: 'Patch ?',
+        logModeAuto: 'Auto',
+        mdModeTitle: 'Attestation mode: auto / generate ! / patch ?',
+        mdKbTitle: 'App keybox',
+        logNoExtraKb: 'No extra keybox — import one first',
+        logExtraImported: 'Extra keybox imported: {a}',
+        logExtraNone: 'No new keybox to import',
+        logExtraFail: 'Extra keybox import failed',
         tagUser: 'User',
         tagSys: 'System',
         tagGone: 'Not installed',
@@ -2605,6 +2628,7 @@ var state = {
     auto: 'on',
     ver: '',
     filter: 'user',
+    keyboxes: [],
     loaded: false
 };
 
@@ -2654,7 +2678,31 @@ function cleanLines(arr) {
     return res;
 }
 
-function stripBang(p) { return String(p).replace(/!$/, ''); }
+function stripBang(p) { return String(p).replace(/[!?]$/, ''); }
+/* (v2.5) target.txt helpers: per-app suffix (! / ?) and [keybox.xml] sections */
+function isSectionLine(l) { return /^\[[A-Za-z0-9_.-]+\.xml\]$/.test(String(l).trim()); }
+function sectionName(l) { var s = String(l).trim(); return s.slice(1, -1); }
+function suffixOf(l) { var c = String(l).slice(-1); return (c === '!' || c === '?') ? c : ''; }
+function targetEntries() {
+    var out = [];
+    var seen = {};
+    var kb = '';
+    state.target.forEach(function (l0) {
+        var l = String(l0).trim();
+        if (!l || l.charAt(0) === '#') return;
+        if (isSectionLine(l)) { var nm = sectionName(l); kb = (nm === 'keybox.xml') ? '' : nm; return; }
+        var p = stripBang(l);
+        if (!p || seen[p]) return;
+        seen[p] = true;
+        out.push({ pkg: p, mode: suffixOf(l), kb: kb });
+    });
+    return out;
+}
+function targetMap() {
+    var m = {};
+    targetEntries().forEach(function (e) { m[e.pkg] = e; });
+    return m;
+}
 
 /* (v3.10) قراءة سريعة — بلا pm إطلاقاً: تفتح الواجهة خلال أقل من ثانية
    ولا تُقفل الأزرار. قائمة التطبيقات تُحمَّل لاحقاً في الخلفية. */
@@ -2667,7 +2715,8 @@ function readCore(cb) {
         'echo "###P"; cat /data/adb/store_falcon/security_patch.txt 2>/dev/null',
         'echo "###A"; if [ -f /data/adb/falcon/auto_hide_new ] && [ "$(cat /data/adb/falcon/auto_hide_new 2>/dev/null)" = "off" ]; then echo off; else echo on; fi',
         'echo "###L"; cat ' + LANG_FILE + ' 2>/dev/null',
-        'echo "###V"; grep -m1 "^version=" /data/adb/modules/falcon_tricky/module.prop 2>/dev/null'
+        'echo "###V"; grep -m1 "^version=" /data/adb/modules/falcon_tricky/module.prop 2>/dev/null',
+        'echo "###X"; ls /data/adb/store_falcon/*.xml 2>/dev/null | sed "s|.*/||" | grep -v "^keybox\\.xml$"'
     ].join('; ');
 
     sh(cmd, function (ec, out) {
@@ -2688,6 +2737,7 @@ function readCore(cb) {
         state.patch = (s.P || []).join(' ').trim();
         state.auto = ((s.A || []).join('').trim() === 'off') ? 'off' : 'on';
         state.ver = (s.V || []).join('').replace('version=', '').trim();
+        state.keyboxes = cleanLines(s.X).filter(function (n) { return /^[A-Za-z0-9_.-]+\.xml$/.test(n) && n !== 'keybox.xml'; });
 
         var fileLang = (s.L || []).join('').trim();
         if (!hadStoredLang && fileLang && fileLang !== lang) {
@@ -2788,19 +2838,50 @@ function readState(cb) {
 }
 
 /* ------------------------------ الكتابة ------------------------------ */
+/* (v2.5) canonical target list: forced four first (always "!"), one line per
+   package, per-app suffix (! / ?) kept, [keybox.xml] sections grouped at the
+   end (default section first). Same shape target_norm.sh writes on the device. */
+function normalizeTargetList(list) {
+    var out = [];
+    var seen = {};
+    FORCED.forEach(function (m) { if (!seen[m]) { seen[m] = true; out.push(m + '!'); } });
+    var def = [];
+    var secs = {};
+    var order = [];
+    var cur = '';
+    (list || []).forEach(function (raw) {
+        var p = String(raw == null ? '' : raw).replace(/\r/g, '').trim();
+        if (!p || p.charAt(0) === '#') return;
+        if (isSectionLine(p)) {
+            var nm = sectionName(p);
+            cur = (nm === 'keybox.xml') ? '' : nm;
+            if (cur && !secs[cur]) { secs[cur] = []; order.push(cur); }
+            return;
+        }
+        if (!/^[A-Za-z0-9._]+[!?]?$/.test(p)) { logLine(tf('logBadEntry', { a: esc(p) })); return; }
+        var b = stripBang(p);
+        if (seen[b]) return;
+        seen[b] = true;
+        if (FORCED.indexOf(b) !== -1) return;
+        if (cur) secs[cur].push(p); else def.push(p);
+    });
+    def.sort();
+    out = out.concat(def);
+    order.sort().forEach(function (nm) {
+        if (!secs[nm] || !secs[nm].length) return;
+        out.push('[' + nm + ']');
+        out = out.concat(secs[nm].sort());
+    });
+    return out;
+}
 function saveTarget(list, note, cb, verifyPkg) {
     if (!bridgeAvailable()) { toast(t('logDemoAction')); return; }
     var prev = {};
     state.target.forEach(function (l) { prev[stripBang(l)] = true; });
 
-    var out = [];
-    // (v2.4) the Google stack is forced in generate mode ("!") — once, never duplicated
-    FORCED.forEach(function (m) { if (out.indexOf(m + '!') === -1) out.push(m + '!'); });
-    (list || []).forEach(function (p) {
-        if (!/^[A-Za-z0-9._]+!?$/.test(p)) { logLine(tf('logBadEntry', { a: esc(p) })); return; }
-        if (FORCED.indexOf(stripBang(p)) !== -1) return;
-        if (out.indexOf(p) === -1) out.push(p);
-    });
+    // (v2.5) canonical list: forced four first (always "!"), one line per
+    // package, per-app suffix (! / ?) and [keybox.xml] sections kept
+    var out = normalizeTargetList(list || []);
     if (!out.length) { toast(t('logEmptyRefuse')); return; }
 
     // (v3.14) تحديث الواجهة فوراً بلا أي انتظار — التطبيق يُخفى أمام عينك
@@ -2852,18 +2933,82 @@ function saveTarget(list, note, cb, verifyPkg) {
     }, 30);
 }
 
+function findTargetIndex(list, pkg) {
+    for (var i = 0; i < list.length; i++) {
+        var l = String(list[i]).trim();
+        if (!l || isSectionLine(l)) continue;
+        if (stripBang(l) === pkg) return i;
+    }
+    return -1;
+}
+function insertDefault(list, line) {
+    var nl = list.slice();
+    var pos = nl.length;
+    for (var k = 0; k < nl.length; k++) {
+        if (isSectionLine(nl[k])) { pos = k; break; }
+    }
+    nl.splice(pos, 0, line);
+    return nl;
+}
 function toggleHidden(pkg) {
     pkg = stripBang(pkg);
     if (MANDATORY.indexOf(pkg) !== -1) { toast(t('logMustLocked')); return; }
     var list = state.target.slice();
-    var i = list.indexOf(pkg);
+    var i = findTargetIndex(list, pkg);
     if (i !== -1) {
         list.splice(i, 1);
         saveTarget(list, tf('logShown', { a: tok(pkg) }));
     } else {
-        list.push(pkg);
+        list = insertDefault(list, pkg);
         saveTarget(list, tf('logHidden', { a: tok(pkg) }));
     }
+}
+/* (v2.5) per-app attestation mode: auto -> generate (!) -> patch (?) -> auto */
+function cycleMode(pkg) {
+    if (!bridgeAvailable()) { toast(t('logDemoAction')); return; }
+    pkg = stripBang(pkg);
+    if (FORCED.indexOf(pkg) !== -1 || MANDATORY.indexOf(pkg) !== -1) { toast(t('logMustLocked')); return; }
+    var list = state.target.slice();
+    var i = findTargetIndex(list, pkg);
+    if (i === -1) { toast(t('logMustLocked')); return; }
+    var cur = suffixOf(String(list[i]).trim());
+    var next = (cur === '') ? '!' : (cur === '!' ? '?' : '');
+    list[i] = pkg + next;
+    var note = (next === '!') ? t('logModeGen') : (next === '?' ? t('logModeHack') : t('logModeAuto'));
+    saveTarget(list, note + ' · ' + pkg);
+}
+/* (v2.5) per-app keybox: cycle default keybox.xml -> extra kb files -> default */
+function cycleKeybox(pkg) {
+    if (!bridgeAvailable()) { toast(t('logDemoAction')); return; }
+    pkg = stripBang(pkg);
+    if (FORCED.indexOf(pkg) !== -1 || MANDATORY.indexOf(pkg) !== -1) { toast(t('logMustLocked')); return; }
+    var kbs = [''].concat(state.keyboxes || []);
+    if (kbs.length < 2) { toast(t('logNoExtraKb')); return; }
+    var list = state.target.slice();
+    var i = findTargetIndex(list, pkg);
+    if (i === -1) return;
+    var cur = '';
+    for (var k = 0; k < i; k++) {
+        if (isSectionLine(list[k])) { var nm = sectionName(list[k]); cur = (nm === 'keybox.xml') ? '' : nm; }
+    }
+    var idx = kbs.indexOf(cur);
+    var next = kbs[(idx + 1) % kbs.length];
+    var nl = list.slice();
+    nl.splice(i, 1);
+    if (!next) {
+        nl = insertDefault(nl, pkg);
+    } else {
+        var sec = '[' + next + ']';
+        var s = -1;
+        for (var j = 0; j < nl.length; j++) { if (String(nl[j]).trim() === sec) { s = j; break; } }
+        if (s === -1) { nl.push(sec); nl.push(pkg); }
+        else {
+            var e = nl.length;
+            for (var q = s + 1; q < nl.length; q++) { if (isSectionLine(nl[q])) { e = q; break; } }
+            nl.splice(e, 0, pkg);
+        }
+    }
+    saveTarget(nl, (next || 'keybox.xml') + ' · ' + pkg);
 }
 
 function essentialOnly() {
@@ -2884,7 +3029,7 @@ function selTargets() {
     rows.forEach(function (r) {
         var p = stripBang(r.pkg);
         if (FORCED.indexOf(p) !== -1) return;
-        if (r.hidden && !r.bang) show.push(p);   // مخفي ⇒ يمكن إظهاره
+        if (r.hidden && r.mode !== '!') show.push(p);   // مخفي ⇒ يمكن إظهاره
         else hide.push(p);                        // ظاهر أو مستثنى ⇒ يمكن إخفاؤه
     });
     return { hide: hide, show: show };
@@ -2907,14 +3052,13 @@ function selectAll(on) {
     var changed = 0;
     if (on) {
         g.hide.forEach(function (p) {
-            var bi = list.indexOf(p + '!');
-            if (bi !== -1) list.splice(bi, 1);
-            if (list.indexOf(p) === -1) { list.push(p); changed++; }
-            else if (bi !== -1) changed++;
+            var i = findTargetIndex(list, p);
+            if (i === -1) { list = insertDefault(list, p); changed++; }
+            else if (suffixOf(String(list[i]).trim()) !== '') { list[i] = p; changed++; }
         });
     } else {
         g.show.forEach(function (p) {
-            var i = list.indexOf(p);
+            var i = findTargetIndex(list, p);
             if (i !== -1) { list.splice(i, 1); changed++; }
         });
     }
@@ -3014,7 +3158,7 @@ function readAutoLog() {
 function addPkg() {
     var v = $('pkgInput').value.trim();
     if (!/^[A-Za-z0-9._]+$/.test(v)) { toast(t('logInvalidPkg')); return; }
-    if (FORCED.indexOf(v) !== -1 || state.target.indexOf(v) !== -1 || state.target.indexOf(v + '!') !== -1) {
+    if (FORCED.indexOf(v) !== -1 || findTargetIndex(state.target, v) !== -1) {
         toast(tf('logDup', { a: tok(v) }));
         state.filter = 'hidden';
         var qel = $('q');
@@ -3022,8 +3166,7 @@ function addPkg() {
         render();
         return;
     }
-    var list = state.target.slice();
-    list.push(v);
+    var list = insertDefault(state.target.slice(), v);
     $('pkgInput').value = '';
     // (v3.09) التحقق من التثبيت يتم عبر pm path داخل أمر الحفظ نفسه، لأن قائمة
     // الحزم العامة قد تكون ناقصة فكنّا نُخطئ ونقول «غير مثبتة» وهي مثبتة فعلاً.
@@ -3132,6 +3275,42 @@ function importKeybox() {
     }, 45);
 }
 
+/* (v2.5) استيراد كيبوكس إضافي — يُحفظ في /data/adb/store_falcon/kbN.xml
+   ويُستخدم من زر الكيبوكس لكل تطبيق (أقسام [kbN.xml] في target.txt). */
+function importExtraKeybox() {
+    if (!bridgeAvailable()) { toast(t('logDemoAction')); return; }
+    var cmd = 'export PATH=/system/bin:/system/xbin:/vendor/bin:$PATH; '
+        + 'F=""; '
+        + 'for C in /data/adb/modules/*/keybox.xml /data/adb/modules/*/*/keybox.xml /data/adb/modules/*/*/*/keybox.xml '
+        + '/data/adb/modules_update/*/keybox.xml /data/adb/modules_update/*/*/keybox.xml '
+        + '/data/misc/keybox/keybox.xml '
+        + '/sdcard/Download/*.xml /storage/emulated/0/Download/*.xml '
+        + '/sdcard/*.xml /storage/emulated/0/*.xml; do '
+        + '  if [ -z "$F" ] && [ -s "$C" ] && grep -q "<AndroidAttestation" "$C" 2>/dev/null; then '
+        + '    case "$C" in /data/adb/modules/falcon_integrity_fix/*|/data/adb/modules_update/falcon_integrity_fix/*|/data/adb/modules/falcon_tricky/*|/data/adb/modules_update/falcon_tricky/*|/data/adb/store_falcon/*) ;; *) '
+        + '      cmp -s "$C" /data/adb/store_falcon/keybox.xml 2>/dev/null && continue; F="$C";; esac; '
+        + '  fi; '
+        + 'done; '
+        + 'if [ -z "$F" ]; then echo EXTRA_NONE; exit 0; fi; '
+        + 'N=2; while [ -e /data/adb/store_falcon/kb$N.xml ] && [ $N -lt 20 ]; do N=$((N+1)); done; '
+        + 'DST=/data/adb/store_falcon/kb$N.xml; '
+        + 'if cp -f "$F" "$DST" 2>/dev/null; then chmod 644 "$DST" 2>/dev/null; chown root:root "$DST" 2>/dev/null; echo "EXTRA_FILE=kb$N.xml"; echo "EXTRA_SRC=$F"; echo EXTRA_DONE; '
+        + 'else echo EXTRA_FAIL; fi';
+    sh(cmd, function (ec, out) {
+        if (out === '__TIMEOUT__') { toast(t('logExtraFail')); return; }
+        var txt = String(out);
+        var m = /EXTRA_FILE=([A-Za-z0-9_.-]+\.xml)/.exec(txt);
+        if (txt.indexOf('EXTRA_DONE') !== -1 && m) {
+            logLine(tf('logExtraImported', { a: tok(m[1]) }));
+            toast(tf('logExtraImported', { a: tok(m[1]) }));
+        } else if (txt.indexOf('EXTRA_NONE') !== -1) {
+            logLine(t('logExtraNone')); toast(t('logExtraNone'));
+        } else {
+            logLine(t('logExtraFail')); toast(t('logExtraFail'));
+        }
+        readCore(function () { render(); });
+    }, 45);
+}
 /* --------------------- (v3.16) فحص الإبطال لدى جوجل (CRL) --------------------- */
 function crlB64Bytes(b64) {
     try {
@@ -3593,14 +3772,15 @@ function isUser(p) { return state.user.indexOf(p) !== -1; }
 
 function renderKpis() {
     var hiddenCount = 0;
-    state.target.forEach(function (p) { if (p.charAt(p.length - 1) !== '!') hiddenCount++; });
+    targetEntries().forEach(function (e) { if (e.mode !== '!') hiddenCount++; });
 
     var hEl = $('kHidden');
     hEl.textContent = String(hiddenCount);
     hEl.className = hiddenCount > 60 ? 'warn' : '';
 
     var must = 0;
-    MANDATORY.forEach(function (m) { if (state.target.indexOf(m) !== -1 || state.target.indexOf(m + '!') !== -1) must++; });
+    var tmapK = targetMap();
+    MANDATORY.forEach(function (m) { if (tmapK[m]) must++; });
     var mEl = $('kMust');
     mEl.textContent = must + '/3';
     mEl.className = (must === 3) ? '' : 'bad';
@@ -3620,7 +3800,7 @@ function renderKpis() {
     if (vt) vt.textContent = state.ver || '';
 }
 
-function appRow(pkg, hidden, banged) {
+function appRow(pkg, hidden, mode, kb) {
     var must = MANDATORY.indexOf(pkg) !== -1;
     var inst = installedMap && installedMap[pkg];
     var partOf = false;
@@ -3632,7 +3812,9 @@ function appRow(pkg, hidden, banged) {
 
     var tags = '';
     if (must) tags += '<span class="tag must">' + esc(t('tagMust')) + '</span>';
-    if (banged) tags += '<span class="tag bang">' + esc(t('tagBang')) + '</span>';
+    if (mode === '!') tags += '<span class="tag bang">' + esc(t('tagBang')) + '</span>';
+    if (mode === '?') tags += '<span class="tag bang">' + esc(t('tagHack')) + '</span>';
+    if (kb) tags += '<span class="tag kb">' + esc(kb) + '</span>';
     if (inst) {
         var cls = partOf ? 'sys' : (isUser(pkg) ? 'user' : 'sys');
         var lbl = partOf ? t('tagSub') : (isUser(pkg) ? t('tagUser') : t('tagSys'));
@@ -3654,12 +3836,21 @@ function appRow(pkg, hidden, banged) {
         ? '<button class="ghost" onclick="forceStop(\'' + pkg + '\')">' + esc(t('btnStop')) + '</button>'
         : '';
 
+    // (v2.5) per-app mode (auto -> ! -> ?) and per-app keybox (when extra
+    // keybox files exist in /data/adb/store_falcon)
+    var modeBtn = (!must && hidden)
+        ? '<button class="ghost" title="' + esc(t('mdModeTitle')) + '" onclick="cycleMode(\'' + pkg + '\')">' + (mode === '!' ? '!' : (mode === '?' ? '?' : 'A')) + '</button>'
+        : '';
+    var kbBtn = (!must && hidden && state.keyboxes && state.keyboxes.length)
+        ? '<button class="ghost" title="' + esc(t('mdKbTitle')) + '" onclick="cycleKeybox(\'' + pkg + '\')">' + esc(kb || 'K') + '</button>'
+        : '';
+
     return '<div class="item' + (hidden ? ' hidden' : '') + (must ? ' locked' : '') + '">'
         + '<span class="dot" style="color:' + (hidden ? 'var(--neon)' : 'var(--muted)') + '">' + (hidden ? '◉' : '○') + '</span>'
         + iconHtml(pkg)
         + '<div class="info"><div class="pkg">' + esc(pkg) + '</div>'
         + '<div class="nice" dir="auto">' + esc(nice || '—') + tags + '</div></div>'
-        + '<div class="acts">' + stopBtn + btn + '</div>'
+        + '<div class="acts">' + stopBtn + kbBtn + modeBtn + btn + '</div>'
         + '</div>';
 }
 
@@ -3874,38 +4065,43 @@ function render() {
     renderKpis();
     renderSegs();
 
+    // (v2.5) target entries with the per-app mode (! / ?) and keybox section
+    var tlist = targetEntries();
     var hiddenSet = {};
-    state.target.forEach(function (l) { hiddenSet[stripBang(l)] = true; });
+    var tmap = {};
+    tlist.forEach(function (e) { hiddenSet[e.pkg] = true; tmap[e.pkg] = e; });
 
     var q = $('q').value.trim().toLowerCase();
     var rows = [];
     var f = state.filter;
 
     if (f === 'hidden') {
-        state.target.forEach(function (l) {
-            rows.push({ pkg: stripBang(l), bang: (l.charAt(l.length - 1) === '!'), hidden: true });
+        tlist.forEach(function (e) {
+            rows.push({ pkg: e.pkg, mode: e.mode, kb: e.kb, hidden: true });
         });
     } else if (f === 'installed') {
         state.all.forEach(function (p) {
-            rows.push({ pkg: p, bang: false, hidden: !!hiddenSet[p] });
+            var e = tmap[p];
+            rows.push({ pkg: p, mode: e ? e.mode : '', kb: e ? e.kb : '', hidden: !!hiddenSet[p] });
         });
-        state.target.forEach(function (l) {
-            var p = stripBang(l);
-            if (installedMap && installedMap[p]) return;
-            rows.push({ pkg: p, bang: (l.charAt(l.length - 1) === '!'), hidden: true });
+        tlist.forEach(function (e) {
+            if (installedMap && installedMap[e.pkg]) return;
+            rows.push({ pkg: e.pkg, mode: e.mode, kb: e.kb, hidden: true });
         });
     } else if (f === 'user') {
-        state.user.forEach(function (p) { rows.push({ pkg: p, bang: false, hidden: !!hiddenSet[p] }); });
+        state.user.forEach(function (p) {
+            var e = tmap[p];
+            rows.push({ pkg: p, mode: e ? e.mode : '', kb: e ? e.kb : '', hidden: !!hiddenSet[p] });
+        });
     } else {
         var seen = {};
-        state.target.forEach(function (l) {
-            var p = stripBang(l);
-            if (seen[p]) return; seen[p] = true;
-            rows.push({ pkg: p, bang: (l.charAt(l.length - 1) === '!'), hidden: true });
+        tlist.forEach(function (e) {
+            if (seen[e.pkg]) return; seen[e.pkg] = true;
+            rows.push({ pkg: e.pkg, mode: e.mode, kb: e.kb, hidden: true });
         });
         state.all.forEach(function (p) {
             if (seen[p]) return; seen[p] = true;
-            rows.push({ pkg: p, bang: false, hidden: false });
+            rows.push({ pkg: p, mode: '', kb: '', hidden: false });
         });
     }
 
@@ -3925,12 +4121,12 @@ function render() {
     renderSelBar();
 
     var hiddenCount = 0;
-    state.target.forEach(function (p) { if (p.charAt(p.length - 1) !== '!') hiddenCount++; });
+    targetEntries().forEach(function (e) { if (e.mode !== '!') hiddenCount++; });
     var visibleCount = 0;
     state.all.forEach(function (p) { if (!hiddenSet[p]) visibleCount++; });
     $('cHidden').textContent = String(hiddenCount);
     $('cInstalled').textContent = String(state.all.length);
-    $('cAll').textContent = String(state.target.length + visibleCount);
+    $('cAll').textContent = String(tlist.length + visibleCount);
     $('cUser').textContent = String(state.user.length);
 
     var html = '';
@@ -3940,7 +4136,7 @@ function render() {
     var MAX = 700;
     var shown = 0;
     for (var i = 0; i < rows.length && shown < MAX; i++) {
-        html += appRow(rows[i].pkg, rows[i].hidden, rows[i].bang);
+        html += appRow(rows[i].pkg, rows[i].hidden, rows[i].mode, rows[i].kb);
         shown++;
     }
     if (shown === 0) html += '<div class="hint">' + esc(t('noResults')) + '</div>';
@@ -3959,6 +4155,7 @@ $('btnSaveCfg').onclick = saveCfg;
 $('btnBaseline').onclick = resetBaseline;
 $('btnAutoLog').onclick = readAutoLog;
 $('btnKeyboxImport').onclick = importKeybox;
+if ($('btnKbExtra')) $('btnKbExtra').onclick = importExtraKeybox;
 $('btnCrlCheck').onclick = checkCrl;
 $('btnGwipe').onclick = googleWipe;
 $('btnRkpDiag').onclick = rkpDiagnose;

@@ -11,7 +11,7 @@
 
 ## الإصدار
 
-`v2.4` — `versionCode 15`
+`v2.5` — `versionCode 16`
 
 ## الميزات
 
@@ -60,6 +60,19 @@
   - في `/data/adb/store_falcon/security_patch.txt` (المسار الصحيح الذي يقرؤه المحرك — كان سابقاً يُكتب في مسار خاطئ) بصيغة `system=` / `vendor=` / `boot=` — فيعيد المحرك تحميله فوراً ويختم به تاريخ التعتيد.
   - في سطر `*.security_patch=` داخل `custom.pif.prop` (يُستبدل أو يُضاف).
   - في الخصائص `ro.build.version.security_patch` و`ro.vendor.build.security_patch` و`ro.system.build.version.security_patch` — بنفس تاريخ البصمة حرفياً دون رفعه.
+- **ترتيب حلّ `ro.boot.vbmeta.digest` قبل تشغيل المحرك (v2.5)**: المحرك يجمع بصمة verified boot عند بدئه؛ إن كان الـdigest ما زال `0000…` (بوتلودر مفتوح) لحظة البدء تُخزَّن قيمة صفرية في الشهادة لبقية الإقلاع. الآن يُحلّ الـdigest في `engine_module/service.sh` **قبل** `engine_start` (قيمة صالحة للبوتلودر ← المخزونة ← sha256 لأول 64KB من قسم vbmeta)، ولو حلّ المتحكم المتأخر (بعد 60 ث) قيمةً متأخرة يُحذف `boot_hash.bin` ويُعاد تشغيل المحرك ليلتقطها.
+- **تنظيف عند الإزالة (v2.5)**: `uninstall.sh` يزيل أزواج DenyList الاثني عشر التي أضافها (أزواجاً محددة فقط، ولا يلمس مفتاح Enforcement ولا إدخالات المستخدم) ويعيد خصائص تعطيل مزيفات الروم فقط إن كانت ما زالت تحمل القيمة التي كتبها، ويحذف `/data/adb/pif.prop`.
+- **وضع لكل تطبيق وكيبوكس لكل تطبيق (v2.5)**:
+  - WebUI: زر لكل تطبيق مخفي يبدّل وضع الشهادة: `A` تلقائي ← `!` توليد ← `?` اختراق، وزر كيبوكس يبدّل بين `keybox.xml` وأي كيبوكس إضافي (`kb2.xml`, …).
+  - زر «➕ كيبوكس إضافي» يستورد ملف كيبوكس ثانياً من نفس أماكن البحث إلى `/data/adb/store_falcon/kbN.xml` (644) ويُدرج أقسام `[kbN.xml]` في `target.txt` — المحرك يدعمها أصلاً (`getKeyboxFileForUid`).
+  - `target_build.sh` يحفظ الاختيارات من `target.txt` القديم عند كل إعادة بناء (اللاحقة والقسم لكل حزمة)، و`target_norm.sh` جديد يوحّد الشكل: الأربع الإجبارية أولاً بـ`!`، سطر لكل حزمة، أقسام الكيبوكسات في النهاية بلا أقسام فارغة — ويُستدعى من المثبّت والخدمة وWebUI.
+- **رقعة أمنية لكل قسم (v2.5)**: `/data/adb/store_falcon/patch.conf` اختياري (`system=` / `vendor=` / `boot=` بصيغة YYYY-MM-DD) يتجاوز تاريخ بصمة الأصبع لكل قسم على حدة في `security_patch.txt` والخصائص — أي سطر غائب أو غير صالح يأخذ تاريخ البصمة.
+- **إعادة فرض أعلام STRONG دورياً (v2.5)**: حلقة مراقب المحرك (كل 120 ث) تعيد تطبيق الأعلام (`spoofProvider=0`، `spoofVendingFinger=1` على SDK 33+، …) عبر `pif_deploy.sh ensure` كل 30 دورة (~ساعة) بلا قتل GMS — ضد أي محرّر/محدّث يقلبها إلى إعدادات ضعيفة.
+- **تعطيل مزيفات الروم (v2.5)**: `rom_spoof_block.sh` جديد (يُستدعى من `post-fs-data.sh`) يعطّل PixelPropsUtils / PropImitationHooks / EntryHooks عند اكتشافها فقط، مع إلغاء خيار عبر `/data/adb/falcon/rom_spoof_block_off`.
+- **استطلاع أخفّ (v2.5)**: حلقة الإخفاء التلقائي (كل 10 ث) تفحص قائمة الحزم فقط إذا تغيّر `/data/system/packages.list` (mtime:size) — بلا عمل على جهاز ساكن، مع رجوع للسلوك القديم إن غاب `stat`.
+- **تذكّر أفضل مُنزِّل (v2.5)**: `kb_sync.sh` يخزّن آخر أداة تنزيل نجحت (`/data/adb/falcon_keysync/.dl_engine`) ويجرّبها أولاً (curl / busybox wget / wget).
+- **تشخيصات إضافية (v2.5)**: `logcollect.sh` يضيف أعمار عمليات keystore2 والمحرك، خصائص `init.svc.keystore2`/`ro.hardware.keystore`، سلامة الكيبوكس (قلب الملف/عدد الشهادات/المفاتيح)، شكل target (عدد `!` و`?` والأقسام)، الرقعة، وسوم السجل، وسطور `avc: denied` المتعلقة بـ keystore.
+- **متانة Action (v2.5)**: `action.sh` يعيد تنفيذ نفسه تحت busybox ash عند تشغيله من mksh/toybox sh (Magisk Alpha الجديد) مع فحص `set +o standalone` الآمن.
 - إخفاء كل التطبيقات المثبتة تلقائياً عند التثبيت، مع إخفاء أي تطبيق جديد يُثبَّت لاحقاً.
 - إصلاح مسار سامسونج: بناء قائمة الإخفاء من `/data/system/packages.list` + `pm` بمهلة، وضبط خصائص verified boot / warranty تلقائياً.
 - تشخيص تلقائي: عند أي خطأ يُرسل الجهاز تقرير حالته للمطور مباشرة (بدون أي قناة تلجرام).
@@ -75,7 +88,9 @@ module\                 الوحدة الأم falcon_integrity_fix
 ├── pif_deploy.sh       نشر نصف Play Integrity
 ├── zygisk_host.sh      فحص مضيف Zygisk + KernelSU UAPI (v2.2)
 ├── card.sh             كاتب بطاقة الوحدة الحيّة — رئيسية + FALCON TRICKY (v2.3)
-├── target_build.sh     بناء قائمة الحماية target.txt — جوجل بلاحقة ! + OEM (v2.4)
+├── target_build.sh     بناء قائمة الحماية target.txt — جوجل بلاحقة ! + OEM + أوضاع/كيبوكسات لكل تطبيق (v2.5)
+├── target_norm.sh      توحيد target.txt — الإجباري أولاً بـ! + أقسام [kb.xml] (v2.5)
+├── rom_spoof_block.sh  تعطيل مزيفات الروم (PixelProps/pihooks) عند اكتشافها (v2.5)
 ├── denylist.sh         إضافة حزم جوجل إلى Magisk DenyList بلا لمس Enforcement (v2.4)
 ├── boot_props.sh       خصائص متأخرة + مزامنة الرقعة الأمنية مع المحرك (v2.4)
 ├── kb_mirror.sh        مرآة الكيبوكس لكل مسارات المحرك بصلاحيات 755/644 (v2.4)
